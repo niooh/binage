@@ -25,16 +25,16 @@ pub fn run(name: &str) -> Result<()> {
 
     let mut manifest = Manifest::load(&manifest_path)?;
 
-	if let Some(file_name) = manifest.binaries.get(name) {
-		validate_single_component(file_name)?;
-		let binary_path = bin_dir.join(file_name);
+    if let Some(file_name) = manifest.binaries.get(name) {
+        validate_single_component(file_name)?;
+        let binary_path = bin_dir.join(file_name);
 
-        // On Unix, an .exe binary also has an extensionless symlink.
         #[cfg(unix)]
         let alias_path = bin_dir.join(name);
 
         #[cfg(unix)]
-        let remove_alias = is_managed_binary_alias(&alias_path, &binary_path)?;
+        let remove_alias =
+            alias_path != binary_path && is_managed_binary_alias(&alias_path, &binary_path)?;
 
         manifest.binaries.remove(name);
         manifest.save(&manifest_path)?;
@@ -76,8 +76,8 @@ pub fn run(name: &str) -> Result<()> {
     // Validate ownership before changing the manifest.
     let launcher_exists = validate_managed_launcher(&launcher_path, &bin_dir, &packages_dir)?;
 
-	validate_single_component(&package_name)?;
-	let package_directory = packages_dir.join(&package_name);
+    validate_single_component(&package_name)?;
+    let package_directory = packages_dir.join(&package_name);
 
     let package_is_empty = package.entries.len() == 1;
 

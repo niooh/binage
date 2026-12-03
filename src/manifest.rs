@@ -9,7 +9,7 @@ use std::os::windows::ffi::OsStrExt;
 pub struct Manifest {
     pub schema_version: u32,
     #[serde(default)]
-	pub binaries: BTreeMap<String, String>,
+    pub binaries: BTreeMap<String, String>,
     #[serde(default)]
     pub packages: BTreeMap<String, PackageRecord>,
 }

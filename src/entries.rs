@@ -8,21 +8,21 @@ pub struct Entry {
 pub fn collect(manifest: &Manifest) -> Vec<Entry> {
     let mut entries = Vec::new();
 
-	for (name, file_name) in &manifest.binaries {
-		entries.push(Entry {
-			name: name.clone(),
-			location: format!("bin/{file_name}"),
-		});
-	}
+    for (name, file_name) in &manifest.binaries {
+        entries.push(Entry {
+            name: name.clone(),
+            location: format!("bin/{file_name}"),
+        });
+    }
 
-	for (package_name, package) in &manifest.packages {
-		for (name, relative) in &package.entries {
-			entries.push(Entry {
-				name: name.clone(),
-				location: format!("packages/{package_name}/{relative}"),
-			});
-		}
-	}
+    for (package_name, package) in &manifest.packages {
+        for (name, relative) in &package.entries {
+            entries.push(Entry {
+                name: name.clone(),
+                location: format!("packages/{package_name}/{relative}"),
+            });
+        }
+    }
 
     entries.sort_by(|a, b| a.name.cmp(&b.name));
 

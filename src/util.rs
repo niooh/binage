@@ -34,7 +34,6 @@ pub fn command_name(path: &Path) -> Result<String> {
     Ok(name)
 }
 
-
 /// Ensure that the current file owner can execute an installed command.
 #[cfg(unix)]
 pub fn ensure_executable(path: &Path) -> Result<()> {

@@ -6,11 +6,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use crate::{
-    config,
-    manifest::Manifest,
-    platform, util,
-};
+use crate::{config, manifest::Manifest, platform, util};
 
 static FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 

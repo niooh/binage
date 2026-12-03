@@ -292,10 +292,10 @@ fn add_binary(
     let file_name = source.file_name().context("missing filename")?;
     let destination = bin_dir.join(file_name);
 
-	let old_binary = if let Some(file_name) = old_record {
-		validate_single_component(file_name)?;
+    let old_binary = if let Some(file_name) = old_record {
+        validate_single_component(file_name)?;
 
-		let old_path = bin_dir.join(file_name);
+        let old_path = bin_dir.join(file_name);
         if util::path_occupied(&old_path) {
             validate_managed_binary(&old_path)?;
         }
@@ -313,27 +313,27 @@ fn add_binary(
         None
     };
 
-	let package_launcher = if let Some(package_name) = &package_owner {
-		let package = manifest
-			.packages
-			.get(package_name)
-			.context("The package record disappeared unexpectedly")?;
+    let package_launcher = if let Some(package_name) = &package_owner {
+        let package = manifest
+            .packages
+            .get(package_name)
+            .context("The package record disappeared unexpectedly")?;
 
-		validate_single_component(package_name)?;
+        validate_single_component(package_name)?;
 
-		let launcher = launcher_path(&bin_dir, &name);
-		if util::path_occupied(&launcher) {
-			validate_managed_launcher(&launcher, &bin_dir, &root.join("packages"))?;
-		}
+        let launcher = launcher_path(&bin_dir, &name);
+        if util::path_occupied(&launcher) {
+            validate_managed_launcher(&launcher, &bin_dir, &root.join("packages"))?;
+        }
 
-		Some((
-			launcher,
-			root.join("packages").join(package_name),
-			package.entries.len() == 1,
-		))
-	} else {
-		None
-	};
+        Some((
+            launcher,
+            root.join("packages").join(package_name),
+            package.entries.len() == 1,
+        ))
+    } else {
+        None
+    };
 
     if util::path_occupied(&destination) {
         let is_old_binary = old_binary.as_deref() == Some(destination.as_path());
@@ -417,28 +417,21 @@ fn add_binary(
             }
         }
 
-        manifest.binaries.insert(
-            name.clone(),
-            file_name.to_string_lossy().into_owned(),
-        );
+        manifest
+            .binaries
+            .insert(name.clone(), file_name.to_string_lossy().into_owned());
 
         manifest.save(manifest_path)?;
 
         Ok(())
     })();
 
-    finish_transaction(
-        &backup_dir,
-        &backups,
-        result,
-        "Installation failed",
-        || {
-            let _ = fs::remove_file(&destination);
+    finish_transaction(&backup_dir, &backups, result, "Installation failed", || {
+        let _ = fs::remove_file(&destination);
 
-            #[cfg(unix)]
-            let _ = fs::remove_file(bin_dir.join(&name));
-        },
-    )?;
+        #[cfg(unix)]
+        let _ = fs::remove_file(bin_dir.join(&name));
+    })?;
 
     println!("Installed binary: {name}");
 
@@ -467,8 +460,8 @@ fn add_package(
     let bin_dir = root.join("bin");
 
     let old_package = manifest.packages.get(&package_name);
-	validate_single_component(&package_name)?;
-	let destination = packages_dir.join(&package_name);
+    validate_single_component(&package_name)?;
+    let destination = packages_dir.join(&package_name);
 
     if old_package.is_none() && util::path_occupied(&destination) {
         bail!(
@@ -529,15 +522,14 @@ fn add_package(
         names.push((name, relative));
     }
 
-
     // Collect binaries whose command names are being transferred to this package.
     let mut binary_replacements = Vec::new();
 
     for (name, _) in &names {
         if let Some(file_name) = manifest.binaries.get(name) {
-			validate_single_component(file_name)?;
+            validate_single_component(file_name)?;
 
-			let binary_path = bin_dir.join(file_name);
+            let binary_path = bin_dir.join(file_name);
             if util::path_occupied(&binary_path) {
                 validate_managed_binary(&binary_path)?;
             }
@@ -637,12 +629,9 @@ fn add_package(
             manifest.binaries.remove(name);
         }
 
-		manifest.packages.insert(
-			package_name.clone(),
-			PackageRecord {
-				entries: selected,
-			},
-		);
+        manifest
+            .packages
+            .insert(package_name.clone(), PackageRecord { entries: selected });
 
         manifest.save(manifest_path)?;
 
@@ -668,7 +657,6 @@ fn add_package(
     Ok(())
 }
 
-
 #[cfg(unix)]
 fn create_launcher(bin_dir: &Path, name: &str, target: &Path) -> Result<()> {
     use std::os::unix::fs::symlink;
@@ -685,36 +673,21 @@ fn create_launcher(bin_dir: &Path, name: &str, target: &Path) -> Result<()> {
 }
 
 #[cfg(windows)]
-fn create_launcher(
-    bin_dir: &Path,
-    name: &str,
-    target: &Path,
-) -> Result<()> {
+fn create_launcher(bin_dir: &Path, name: &str, target: &Path) -> Result<()> {
     let launcher = bin_dir.join(format!("{name}.exe"));
 
     if util::path_occupied(&launcher) {
         bail!("launcher already exists: {}", launcher.display());
     }
 
-    let root = bin_dir
-        .parent()
-        .context("bin directory has no parent")?;
+    let root = bin_dir.parent().context("bin directory has no parent")?;
 
     let relative_target = target
         .strip_prefix(root)
         .context("launcher target is outside binage root")?;
 
-	crate::shim::write_launcher(
-		crate::SHIM_TEMPLATE,
-		&launcher,
-		relative_target,
-	)
-    .with_context(|| {
-        format!(
-            "failed to create launcher: {}",
-            launcher.display()
-        )
-    })?;
+    crate::shim::write_launcher(crate::SHIM_TEMPLATE, &launcher, relative_target)
+        .with_context(|| format!("failed to create launcher: {}", launcher.display()))?;
 
     Ok(())
 }
@@ -771,9 +744,7 @@ fn validate_managed_launcher(launcher: &Path, bin_dir: &Path, packages_dir: &Pat
         let relative_target = crate::shim::read_target(launcher)
             .with_context(|| format!("Cannot validate binage launcher: {}", launcher.display()))?;
 
-        let root = bin_dir
-            .parent()
-            .context("bin directory has no parent")?;
+        let root = bin_dir.parent().context("bin directory has no parent")?;
         let resolved_target = fs::canonicalize(root.join(relative_target))
             .with_context(|| format!("Cannot resolve launcher target: {}", launcher.display()))?;
         let packages_root = fs::canonicalize(packages_dir).with_context(|| {
