@@ -45,7 +45,7 @@ fn broadcast_environment_change() {
 /// Existing PATH entries are never rewritten or migrated.
 fn path_for_path_variable(path: &Path) -> Result<String> {
     let canonical = std::fs::canonicalize(path)
-        .with_context(|| format!("Cannot resolve {}", path.display()))?;
+        .with_context(|| format!("Could not resolve {}.", path.display()))?;
 
     let value = canonical
         .to_str()
@@ -104,7 +104,9 @@ unsafe fn read_path_value(key: HKEY) -> Result<Option<(u32, String)>> {
     }
 
     if status != ERROR_SUCCESS {
-        bail!("Failed to query PATH (error code: {status}).");
+        bail!(
+            "The PATH query failed (error code: {status})."
+        );
     }
 
     if value_type != REG_SZ && value_type != REG_EXPAND_SZ {
@@ -131,7 +133,9 @@ unsafe fn read_path_value(key: HKEY) -> Result<Option<(u32, String)>> {
     };
 
     if status != ERROR_SUCCESS {
-        bail!("Failed to read PATH (error code: {status}).");
+        bail!(
+            "Reading PATH failed (error code: {status})."
+        );
     }
 
     if actual_type != value_type {
@@ -183,7 +187,9 @@ fn write_path_value(key: HKEY, value_type: u32, value: &str) -> Result<()> {
     };
 
     if status != ERROR_SUCCESS {
-        bail!("Failed to update PATH (error code: {status}).");
+        bail!(
+            "Updating PATH failed (error code: {status})."
+        );
     }
 
     // The registry update succeeded. Notify applications about the change.
@@ -208,7 +214,9 @@ fn open_environment_key() -> Result<HKEY> {
     };
 
     if status != ERROR_SUCCESS {
-        bail!("Failed to open the user environment registry key (error code: {status}).");
+        bail!(
+            "Opening the user environment registry key failed (error code: {status})."
+        );
     }
 
     Ok(key)
@@ -265,7 +273,9 @@ pub fn add_to_path(bin_dir: &Path) -> Result<bool> {
         let current = unsafe { read_path_value(key)? };
 
         if !path_unchanged(&original, &current) {
-            bail!("PATH changed during the operation. No update was performed.");
+            bail!(
+                "The PATH variable changed during the operation, so no update was performed."
+            );
         }
 
         write_path_value(key, value_type, &updated)?;
@@ -315,7 +325,9 @@ pub fn remove_from_path(bin_dir: &Path) -> Result<bool> {
         let current = unsafe { read_path_value(key)? };
 
         if !path_unchanged(&original, &current) {
-            bail!("PATH changed during the operation. No update was performed.");
+            bail!(
+                "The PATH variable changed during the operation, so no update was performed."
+            );
         }
 
         write_path_value(key, value_type, &updated)?;

@@ -12,10 +12,10 @@ use crate::{
 /// Remove an installed command or package entry.
 pub fn run(name: &str) -> Result<()> {
     if name == "binage" {
-        bail!("cannot remove the binage executable itself");
+        bail!("The binage executable cannot be removed.");
     }
     if name.is_empty() || name.contains('/') || name.contains('\\') {
-        bail!("Invalid command name: {name}");
+        bail!("The command name `{name}` is invalid.");
     }
 
     let root = root_from_manifest()?;
@@ -44,7 +44,10 @@ pub fn run(name: &str) -> Result<()> {
         #[cfg(unix)]
         if remove_alias {
             fs::remove_file(&alias_path).with_context(|| {
-                format!("Failed to remove command alias: {}", alias_path.display())
+                format!(
+                    "Could not remove the command alias: {}.",
+                    alias_path.display()
+                )
             })?;
         }
 
@@ -93,7 +96,12 @@ pub fn run(name: &str) -> Result<()> {
 
     if launcher_exists {
         fs::remove_file(&launcher_path)
-            .with_context(|| format!("Failed to remove launcher: {}", launcher_path.display()))?;
+            .with_context(|| {
+                format!(
+                    "Could not remove the launcher: {}.",
+                    launcher_path.display()
+                )
+            })?;
     }
 
     if package_is_empty {
@@ -110,7 +118,7 @@ fn validate_single_component(value: &str) -> Result<()> {
         || path.components().count() != 1
         || !matches!(path.components().next(), Some(Component::Normal(_)))
     {
-        bail!("Invalid managed path: {value}");
+        bail!("The managed path '{value}' is invalid.");
     }
     Ok(())
 }
@@ -138,7 +146,12 @@ fn validate_managed_launcher(launcher: &Path, bin_dir: &Path, packages_dir: &Pat
         }
         Err(error) => {
             return Err(error)
-                .with_context(|| format!("Failed to inspect launcher: {}", launcher.display()));
+                .with_context(|| {
+                    format!(
+                        "Could not inspect the launcher: {}.",
+                        launcher.display()
+                    )
+                });
         }
     };
 
@@ -146,13 +159,18 @@ fn validate_managed_launcher(launcher: &Path, bin_dir: &Path, packages_dir: &Pat
     {
         if !metadata.file_type().is_symlink() {
             bail!(
-                "Refusing to remove a launcher that is not a symbolic link: {}",
+                "Cannot remove a launcher that is not a symbolic link: {}.",
                 launcher.display()
             );
         }
 
         let link_target = fs::read_link(launcher)
-            .with_context(|| format!("Failed to read launcher symlink: {}", launcher.display()))?;
+            .with_context(|| {
+                format!(
+                    "Could not read the launcher symbolic link: {}.",
+                    launcher.display()
+                )
+            })?;
 
         let resolved_target = if link_target.is_absolute() {
             lexical_normalize(&link_target)?
@@ -162,14 +180,14 @@ fn validate_managed_launcher(launcher: &Path, bin_dir: &Path, packages_dir: &Pat
 
         let packages_root = fs::canonicalize(packages_dir).with_context(|| {
             format!(
-                "Failed to resolve package directory: {}",
+                "Could not resolve the package directory: {}.",
                 packages_dir.display()
             )
         })?;
 
         if !resolved_target.starts_with(&packages_root) {
             bail!(
-                "Refusing to remove a launcher that points outside the package directory: {}",
+                "The launcher points outside the package directory and cannot be removed: {}.",
                 launcher.display()
             );
         }
@@ -181,22 +199,24 @@ fn validate_managed_launcher(launcher: &Path, bin_dir: &Path, packages_dir: &Pat
     {
         if !metadata.file_type().is_file() {
             bail!(
-                "Refusing to remove a launcher that is not a regular file: {}",
+                "Cannot remove a launcher that is not a regular file: {}.",
                 launcher.display()
             );
         }
 
         // Read the embedded target path.
         let relative_target = crate::shim::read_target(launcher)
-            .with_context(|| format!("Failed to validate binage shim: {}", launcher.display()))?;
+            .with_context(|| {
+                format!("Could not validate the binage shim: {}.", launcher.display())
+            })?;
 
-        let root = bin_dir.parent().context("bin directory has no parent")?;
+        let root = bin_dir.parent().context("The bin directory has no parent directory.")?;
 
         let resolved_target = root.join(relative_target);
 
         if !resolved_target.starts_with(packages_dir) {
             bail!(
-                "Refusing to remove a shim that points outside packages: {}",
+                "Cannot remove a shim that points outside the packages directory: {}.",
                 launcher.display()
             );
         }
@@ -240,16 +260,26 @@ fn is_managed_binary_alias(alias: &Path, binary: &Path) -> Result<bool> {
 
     if !metadata.file_type().is_symlink() {
         bail!(
-            "Refusing to remove a command alias that is not a symbolic link: {}",
+            "Cannot remove a command alias that is not a symbolic link: {}.",
             alias.display()
         );
     }
 
     let target = fs::read_link(alias)
-        .with_context(|| format!("Failed to read command alias: {}", alias.display()))?;
+        .with_context(|| {
+            format!(
+                "Could not read the command alias: {}.",
+                alias.display()
+            )
+        })?;
 
     let expected = fs::canonicalize(binary)
-        .with_context(|| format!("Failed to resolve installed binary: {}", binary.display()))?;
+        .with_context(|| {
+            format!(
+                "Could not resolve the installed binary: {}.",
+                binary.display()
+            )
+        })?;
 
     let actual = if target.is_absolute() {
         fs::canonicalize(&target)
@@ -263,14 +293,14 @@ fn is_managed_binary_alias(alias: &Path, binary: &Path) -> Result<bool> {
     }
     .with_context(|| {
         format!(
-            "Failed to resolve command alias target: {}",
+            "Could not resolve the command alias target: {}.",
             alias.display()
         )
     })?;
 
     if actual != expected {
         bail!(
-            "Refusing to remove a command alias that points to a different file: {}",
+            "Cannot remove a command alias that points to a different file: {}.",
             alias.display()
         );
     }
@@ -289,13 +319,15 @@ fn remove_regular_file_if_present(path: &Path) -> Result<()> {
 
     if !metadata.file_type().is_file() {
         bail!(
-            "Refusing to remove an installed binary that is not a regular file: {}",
+            "Cannot remove an installed binary that is not a regular file: {}.",
             path.display()
         );
     }
 
     fs::remove_file(path)
-        .with_context(|| format!("Failed to remove installed binary: {}", path.display()))
+        .with_context(|| {
+            format!("Could not remove the installed binary: {}.", path.display())
+        })
 }
 
 fn remove_package_directory_if_present(path: &Path) -> Result<()> {
@@ -303,13 +335,18 @@ fn remove_package_directory_if_present(path: &Path) -> Result<()> {
         Ok(metadata) => {
             if !metadata.file_type().is_dir() {
                 bail!(
-                    "Refusing to remove a package path that is not a directory: {}",
+                    "Cannot remove a package path that is not a directory: {}.",
                     path.display()
                 );
             }
 
             fs::remove_dir_all(path)
-                .with_context(|| format!("Failed to remove package directory: {}", path.display()))
+                .with_context(|| {
+                    format!(
+                        "Could not remove the package directory: {}.",
+                        path.display()
+                    )
+                })
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.into()),

@@ -34,19 +34,21 @@ pub fn run(path: Option<PathBuf>) -> Result<()> {
 }
 
 fn install_self(bin_dir: &Path, manifest_path: &Path, manifest: &mut Manifest) -> Result<bool> {
-    let source = std::env::current_exe().context("cannot determine the current executable path")?;
-    let source = fs::canonicalize(&source).context("cannot resolve the current executable path")?;
+    let source = std::env::current_exe()
+        .context("The current executable path could not be determined.")?;
+    let source = fs::canonicalize(&source)
+        .context("The current executable path could not be resolved.")?;
 
     let file_name = source
         .file_name()
-        .context("current executable has no filename")?
+        .context("The current executable has no filename.")?
         .to_string_lossy()
         .into_owned();
 
     let name = util::command_name(&source)?;
 
     if name != "binage" {
-        bail!("unexpected executable name `{name}`; expected `binage`");
+        bail!("The executable name is `{name}`, but `binage` was expected.");
     }
 
     if manifest
@@ -54,7 +56,7 @@ fn install_self(bin_dir: &Path, manifest_path: &Path, manifest: &mut Manifest) -
         .values()
         .any(|package| package.entries.contains_key(&name))
     {
-        bail!("cannot register `{name}`: the command name belongs to an installed package");
+        bail!("The command `{name}` belongs to an installed package and cannot be registered.");
     }
 
     let destination = bin_dir.join(&file_name);
@@ -63,7 +65,7 @@ fn install_self(bin_dir: &Path, manifest_path: &Path, manifest: &mut Manifest) -
         Ok(metadata) => {
             if !metadata.file_type().is_file() {
                 bail!(
-                    "refusing to overwrite a path that is not a regular file: {}",
+                    "Cannot overwrite a path that is not a regular file: {}.",
                     destination.display()
                 );
             }
@@ -79,7 +81,7 @@ fn install_self(bin_dir: &Path, manifest_path: &Path, manifest: &mut Manifest) -
             .unwrap_or(false);
 
     if destination_exists && !already_installed {
-        println!("The executable already exists: {}", destination.display());
+        println!("An executable already exists at {}.", destination.display());
 
         if !confirm_overwrite("Overwrite it?")? {
             println!("Cancelled.");
@@ -102,7 +104,7 @@ fn install_self(bin_dir: &Path, manifest_path: &Path, manifest: &mut Manifest) -
     if let Some(temp) = &temporary {
         if let Err(error) = util::copy_file(&source, temp) {
             let _ = fs::remove_file(temp);
-            return Err(error).context("failed to stage the binage executable");
+            return Err(error).context("Staging the binage executable failed.");
         }
     }
 
@@ -114,7 +116,7 @@ fn install_self(bin_dir: &Path, manifest_path: &Path, manifest: &mut Manifest) -
 
             return Err(error).with_context(|| {
                 format!(
-                    "cannot back up the existing executable: {}",
+                    "The existing executable could not be backed up: {}.",
                     destination.display()
                 )
             });
@@ -128,13 +130,16 @@ fn install_self(bin_dir: &Path, manifest_path: &Path, manifest: &mut Manifest) -
             if let Some(backup_path) = &backup {
                 if let Err(restore_error) = fs::rename(backup_path, &destination) {
                     bail!(
-                        "installation failed: {error}; additionally failed to restore the previous executable: {restore_error}"
+                        "The installation failed: {error}. The previous executable could not be restored: {restore_error}."
                     );
                 }
             }
 
             return Err(error).with_context(|| {
-                format!("cannot install executable at {}", destination.display())
+                format!(
+                    "The executable could not be installed at {}.",
+                    destination.display()
+                )
             });
         }
     }
@@ -149,12 +154,12 @@ fn install_self(bin_dir: &Path, manifest_path: &Path, manifest: &mut Manifest) -
         if let Some(backup_path) = &backup {
             if let Err(restore_error) = fs::rename(backup_path, &destination) {
                 bail!(
-                    "manifest update failed: {error}; additionally failed to restore the previous executable: {restore_error}"
+                    "The manifest update failed: {error}. The previous executable could not be restored: {restore_error}."
                 );
             }
         }
 
-        return Err(error).context("failed to update the binage manifest");
+        return Err(error).context("Updating the binage manifest failed.");
     }
 
     if let Some(backup_path) = &backup {

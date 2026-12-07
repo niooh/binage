@@ -4,7 +4,7 @@ use crate::{config, entries, manifest::Manifest};
 
 pub fn run(query: &str) -> Result<()> {
     if query.trim().is_empty() {
-        bail!("Search query cannot be empty.");
+        bail!("The search query cannot be empty.");
     }
 
     let root = config::root_from_manifest()?;
@@ -19,13 +19,18 @@ pub fn run(query: &str) -> Result<()> {
         .collect();
 
     if matched.is_empty() {
-        println!("No installed commands matching '{query}'.");
+        println!("No installed commands matched '{query}'.");
         return Ok(());
     }
 
     entries::print(&matched, Some(query));
 
-    println!("\n{} result(s) found.", matched.len());
+    let result_label = if matched.len() == 1 {
+        "result"
+    } else {
+        "results"
+    };
+    println!("\nFound {} {}.", matched.len(), result_label);
 
     Ok(())
 }

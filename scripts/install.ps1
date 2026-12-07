@@ -5,7 +5,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $cargoToml = Join-Path $repoRoot 'Cargo.toml'
 
 if (-not (Test-Path -LiteralPath $cargoToml -PathType Leaf)) {
-    throw "Cannot find Cargo.toml in repository root: $repoRoot"
+    throw "Cargo.toml was not found in the repository root: $repoRoot."
 }
 
 # Check Cargo.
@@ -26,14 +26,14 @@ try {
     $binageExe = Join-Path $repoRoot 'target\release\binage.exe'
 
     if (-not (Test-Path -LiteralPath $binageExe -PathType Leaf)) {
-        throw "Build succeeded, but executable was not found: $binageExe"
+        throw "The build succeeded, but the executable was not found at $binageExe."
     }
 
     # Run the existing initialization logic.
     & $binageExe init
 
     if ($LASTEXITCODE -ne 0) {
-        throw "binage init failed with exit code $LASTEXITCODE."
+        throw "The binage init command failed with exit code $LASTEXITCODE."
     }
 
     # Resolve the configured installation root.
@@ -52,13 +52,13 @@ try {
     }
 
     if (-not $installRoot) {
-        throw 'Cannot determine the binage installation root.'
+        throw 'The binage installation root could not be determined.'
     }
 
     $binDir = Join-Path $installRoot 'bin'
 
     if (-not (Test-Path -LiteralPath $binDir -PathType Container)) {
-        throw "Installation directory does not exist: $binDir"
+        throw "The installation directory does not exist: $binDir."
     }
 
     # Update the current PowerShell process.
@@ -66,7 +66,7 @@ try {
         $env:Path = "$binDir;$env:Path"
     }
 
-    Write-Host 'binage is ready in the current PowerShell session.'
+    Write-Host 'Binage is ready in the current PowerShell session.'
 }
 finally {
     Pop-Location

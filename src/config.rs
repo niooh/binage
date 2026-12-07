@@ -9,14 +9,16 @@ pub const MANIFEST_FILE: &str = "manifest.json";
 pub fn default_root() -> Result<PathBuf> {
     #[cfg(windows)]
     {
-        let base = env::var_os("LOCALAPPDATA").context("LOCALAPPDATA is not set")?;
+        let base = env::var_os("LOCALAPPDATA")
+            .context("The LOCALAPPDATA environment variable is not set.")?;
 
         return Ok(PathBuf::from(base).join("binage"));
     }
 
     #[cfg(not(windows))]
     {
-        let home = env::var_os("HOME").context("HOME is not set")?;
+        let home = env::var_os("HOME")
+            .context("The HOME environment variable is not set.")?;
 
         return Ok(PathBuf::from(home).join(".local").join("binage"));
     }
@@ -28,14 +30,15 @@ pub fn root_pointer_path() -> Result<PathBuf> {
     {
         let base = env::var_os("APPDATA")
             .or_else(|| env::var_os("LOCALAPPDATA"))
-            .context("APPDATA and LOCALAPPDATA are not set")?;
+            .context("The APPDATA and LOCALAPPDATA environment variables are not set.")?;
 
         return Ok(PathBuf::from(base).join("binage").join("root.txt"));
     }
 
     #[cfg(not(windows))]
     {
-        let home = env::var_os("HOME").context("HOME is not set")?;
+        let home = env::var_os("HOME")
+            .context("The HOME environment variable is not set.")?;
 
         return Ok(PathBuf::from(home)
             .join(".config")
@@ -52,7 +55,7 @@ pub fn configured_root() -> Result<Option<PathBuf>> {
     }
 
     let value = fs::read_to_string(&pointer)
-        .with_context(|| format!("cannot read {}", pointer.display()))?;
+        .with_context(|| format!("Could not read {}.", pointer.display()))?;
 
     let value = value.trim();
 
@@ -80,7 +83,7 @@ pub fn root_from_manifest() -> Result<PathBuf> {
     }
 
     bail!(
-        "binage is not initialized at {}. Run `binage init` first.",
+        "Binage is not initialized at {}. Run `binage init` first.",
         root.display()
     )
 }
@@ -94,7 +97,7 @@ pub fn save_root_pointer(root: &Path) -> Result<()> {
 
     if !pointer.exists() {
         fs::write(&pointer, root.to_string_lossy().as_bytes())
-            .with_context(|| format!("cannot write {}", pointer.display()))?;
+            .with_context(|| format!("Could not write {}.", pointer.display()))?;
     }
 
     Ok(())
@@ -104,12 +107,13 @@ pub fn prepare_root(path: Option<PathBuf>) -> Result<PathBuf> {
     let root = path.unwrap_or(default_root()?);
 
     fs::create_dir_all(root.join("bin"))
-        .with_context(|| format!("cannot create {}", root.display()))?;
+        .with_context(|| format!("Could not create {}.", root.display()))?;
 
     fs::create_dir_all(root.join("packages"))?;
 
     let canonical =
-        fs::canonicalize(&root).with_context(|| format!("cannot resolve {}", root.display()))?;
+        fs::canonicalize(&root)
+            .with_context(|| format!("Could not resolve {}.", root.display()))?;
 
     #[cfg(windows)]
     let root = {

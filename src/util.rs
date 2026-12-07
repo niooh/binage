@@ -8,7 +8,7 @@ use std::{fs, io, path::Path};
 pub fn command_name(path: &Path) -> Result<String> {
     let file_name = path
         .file_name()
-        .context("entry has no filename")?
+        .context("The entry has no filename.")?
         .to_string_lossy()
         .into_owned();
 
@@ -18,7 +18,7 @@ pub fn command_name(path: &Path) -> Result<String> {
         || file_name.contains('/')
         || file_name.contains('\\')
     {
-        bail!("invalid entry name");
+        bail!("The entry name is invalid.");
     }
 
     let name = if file_name.to_ascii_lowercase().ends_with(".exe") {
@@ -28,7 +28,7 @@ pub fn command_name(path: &Path) -> Result<String> {
     };
 
     if name.is_empty() {
-        bail!("entry name cannot be empty");
+        bail!("The entry name cannot be empty.");
     }
 
     Ok(name)
@@ -40,12 +40,16 @@ pub fn ensure_executable(path: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
 
     let metadata = fs::metadata(path)
-        .with_context(|| format!("cannot inspect executable: {}", path.display()))?;
+        .with_context(|| {
+            format!("Could not inspect the executable: {}.", path.display())
+        })?;
     let mut permissions = metadata.permissions();
     permissions.set_mode(permissions.mode() | 0o100);
 
     fs::set_permissions(path, permissions)
-        .with_context(|| format!("cannot set executable permissions: {}", path.display()))?;
+        .with_context(|| {
+            format!("Could not set executable permissions: {}.", path.display())
+        })?;
 
     Ok(())
 }
@@ -60,7 +64,7 @@ pub fn copy_file(source: &Path, destination: &Path) -> Result<()> {
     let metadata = fs::symlink_metadata(source)?;
 
     if !metadata.file_type().is_file() {
-        bail!("source is not a regular file: {}", source.display());
+        bail!("The source is not a regular file: {}.", source.display());
     }
 
     let result = (|| -> Result<()> {
@@ -71,7 +75,7 @@ pub fn copy_file(source: &Path, destination: &Path) -> Result<()> {
             .open(destination)
             .with_context(|| {
                 format!(
-                    "destination already exists or cannot be created: {}",
+                    "The destination already exists or could not be created: {}.",
                     destination.display()
                 )
             })?;
@@ -95,7 +99,7 @@ pub fn copy_dir(source: &Path, destination: &Path) -> Result<()> {
     let source_metadata = fs::symlink_metadata(source)?;
 
     if !source_metadata.file_type().is_dir() {
-        bail!("source is not a directory");
+        bail!("The source is not a directory.");
     }
 
     fs::create_dir(destination)?;
@@ -110,7 +114,7 @@ pub fn copy_dir(source: &Path, destination: &Path) -> Result<()> {
             let file_type = metadata.file_type();
 
             if file_type.is_symlink() {
-                bail!("symbolic links are not supported: {}", from.display());
+                bail!("Symbolic links are not supported: {}.", from.display());
             }
 
             if file_type.is_dir() {
@@ -118,7 +122,7 @@ pub fn copy_dir(source: &Path, destination: &Path) -> Result<()> {
             } else if file_type.is_file() {
                 copy_file(&from, &to)?;
             } else {
-                bail!("unsupported filesystem entry: {}", from.display());
+                bail!("The filesystem entry is not supported: {}.", from.display());
             }
         }
 
@@ -149,7 +153,7 @@ pub fn check_entry_available(bin_dir: &Path, name: &str) -> Result<()> {
         let candidate = bin_dir.join(format!("{name}{extension}"));
 
         if path_occupied(&candidate) {
-            bail!("entry name is already occupied: {}", candidate.display());
+            bail!("The entry name is already occupied at {}.", candidate.display());
         }
     }
 
@@ -161,7 +165,7 @@ pub fn check_entry_available(bin_dir: &Path, name: &str) -> Result<()> {
     let candidate = bin_dir.join(name);
 
     if path_occupied(&candidate) {
-        bail!("entry name is already occupied: {}", candidate.display());
+        bail!("The entry name is already occupied at {}.", candidate.display());
     }
 
     Ok(())

@@ -15,14 +15,7 @@ static SHIM_TEMPLATE: &[u8] = include_bytes!(env!("BINAGE_SHIM_PATH"));
 use anyhow::Result;
 use clap::Parser;
 
-fn main() {
-    if let Err(error) = run() {
-        eprintln!("binage: {error:#}");
-        std::process::exit(1);
-    }
-}
-
-fn run() -> Result<()> {
+fn main() -> Result<()> {
     let cli = cli::Cli::parse();
     match cli.command {
         cli::Command::Init { path } => commands::init::run(path),

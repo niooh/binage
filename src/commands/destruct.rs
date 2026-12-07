@@ -27,7 +27,7 @@ fn restore_path(bin_dir: &Path, error: anyhow::Error) -> anyhow::Error {
     match platform::add_to_path(bin_dir) {
         Ok(_) => error.context("Uninstall failed. The PATH entry was restored."),
         Err(restore_error) => error.context(format!(
-            "Uninstall failed, and restoring the PATH entry also failed: {restore_error:#}"
+            "Uninstall failed, and PATH restoration also failed: {restore_error:#}."
         )),
     }
 }
@@ -37,7 +37,9 @@ fn remove_file_if_present(path: &Path) -> Result<()> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error).with_context(|| format!("Cannot remove {}", path.display())),
+        Err(error) => Err(error).with_context(|| {
+            format!("Could not remove {}.", path.display())
+        }),
     }
 }
 
@@ -48,13 +50,13 @@ pub fn run() -> Result<()> {
     };
 
     if !root.join(config::MANIFEST_FILE).is_file() {
-        anyhow::bail!("binage is not initialized at {}.", root.display());
+        anyhow::bail!("Binage is not initialized at {}.", root.display());
     }
 
     let bin_dir = root.join("bin");
 
     if !bin_dir.is_dir() || !root.join("packages").is_dir() {
-        anyhow::bail!("Invalid binage installation directory: {}", root.display());
+        anyhow::bail!("The binage installation directory is invalid: {}.", root.display());
     }
 
     let pointer = config::root_pointer_path()?;
@@ -73,7 +75,9 @@ pub fn run() -> Result<()> {
             return Err(restore_path(&bin_dir, error));
         }
 
-        println!("Uninstall scheduled. binage will be removed after this process exits.");
+        println!(
+            "Uninstall scheduled. Cleanup will run after this process exits."
+        );
     }
 
     #[cfg(unix)]
@@ -94,13 +98,14 @@ pub fn run() -> Result<()> {
         }
 
         if let Err(error) =
-            fs::remove_dir_all(&root).with_context(|| format!("Cannot remove {}", root.display()))
+            fs::remove_dir_all(&root)
+                .with_context(|| format!("Could not remove {}.", root.display()))
         {
             // Restore the pointer if it existed before uninstall.
             if pointer_existed {
                 if let Err(pointer_error) = config::save_root_pointer(&root) {
                     let error = error.context(format!(
-                        "Additionally failed to restore the installation-root pointer: {pointer_error:#}"
+                        "The installation-root pointer could not be restored: {pointer_error:#}."
                     ));
 
                     return Err(restore_path(&bin_dir, error));
@@ -110,7 +115,7 @@ pub fn run() -> Result<()> {
             return Err(restore_path(&bin_dir, error));
         }
 
-        println!("binage removed.");
+        println!("Binage was removed.");
     }
 
     Ok(())
@@ -175,7 +180,7 @@ Remove-Item -LiteralPath {} -Force -ErrorAction SilentlyContinue
         .spawn()
     {
         let _ = fs::remove_file(&script_path);
-        return Err(error).context("Cannot schedule binage cleanup.");
+        return Err(error).context("Could not schedule binage cleanup.");
     }
 
     Ok(())

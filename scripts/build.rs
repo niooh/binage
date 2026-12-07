@@ -4,7 +4,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/shim/main.rs");
     println!("cargo:rerun-if-changed=src/shim/format.rs");
 
-    let target_os = env::var("CARGO_CFG_TARGET_OS").expect("CARGO_CFG_TARGET_OS is not set");
+    let target_os = env::var("CARGO_CFG_TARGET_OS").expect("CARGO_CFG_TARGET_OS is not set.");
 
     // Unix does not use the Windows shim.
     if target_os != "windows" {
@@ -54,10 +54,10 @@ fn main() {
         command.arg("-C").arg("opt-level=0");
     }
 
-    let status = command.status().expect("failed to execute rustc for shim");
+    let status = command.status().expect("Executing rustc for the shim failed.");
 
     if !status.success() {
-        panic!("failed to compile binage shim");
+        panic!("The binage shim failed to compile.");
     }
 
     println!("cargo:rerun-if-env-changed=RUSTC");

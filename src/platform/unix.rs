@@ -17,7 +17,7 @@ fn fish_quote(value: &str) -> String {
 }
 
 pub fn add_to_path(bin_dir: &Path) -> Result<bool> {
-    let home = env::var_os("HOME").context("HOME is not set")?;
+    let home = env::var_os("HOME").context("The HOME environment variable is not set.")?;
 
     let shell = env::var("SHELL").unwrap_or_default();
     let home = PathBuf::from(home);
@@ -48,7 +48,9 @@ pub fn add_to_path(bin_dir: &Path) -> Result<bool> {
         Ok(contents) => contents,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => {
-            return Err(error).with_context(|| format!("Cannot read {}", config.display()));
+            return Err(error).with_context(|| {
+                format!("Could not read {}.", config.display())
+            });
         }
     };
 
@@ -82,7 +84,7 @@ pub fn add_to_path(bin_dir: &Path) -> Result<bool> {
     file.write_all(block.as_bytes())?;
 
     println!(
-        "Added {} to PATH in {}",
+        "Added {} to PATH in {}.",
         bin_dir.display(),
         config.display()
     );
@@ -105,7 +107,7 @@ fn remove_path_block(contents: &str, path: &Path) -> Result<Option<String>> {
 
         if marker == BEGIN {
             if inside_block {
-                anyhow::bail!("Nested binage PATH block found in {}", path.display());
+                anyhow::bail!("A nested binage PATH block was found in {}.", path.display());
             }
 
             inside_block = true;
@@ -116,7 +118,7 @@ fn remove_path_block(contents: &str, path: &Path) -> Result<Option<String>> {
         if marker == END {
             if !inside_block {
                 anyhow::bail!(
-                    "Unmatched binage PATH block terminator in {}",
+                    "An unmatched binage PATH block terminator was found in {}.",
                     path.display()
                 );
             }
@@ -131,7 +133,7 @@ fn remove_path_block(contents: &str, path: &Path) -> Result<Option<String>> {
     }
 
     if inside_block {
-        anyhow::bail!("Unterminated binage PATH block found in {}", path.display());
+        anyhow::bail!("An unterminated binage PATH block was found in {}.", path.display());
     }
 
     if removed {
@@ -143,7 +145,7 @@ fn remove_path_block(contents: &str, path: &Path) -> Result<Option<String>> {
 
 /// Remove binage's PATH configuration from the user's shell startup files.
 pub fn remove_from_path(_bin_dir: &Path) -> Result<bool> {
-    let home = env::var_os("HOME").context("HOME is not set")?;
+    let home = env::var_os("HOME").context("The HOME environment variable is not set.")?;
 
     let home = PathBuf::from(home);
 
@@ -163,7 +165,8 @@ pub fn remove_from_path(_bin_dir: &Path) -> Result<bool> {
         }
 
         let contents =
-            fs::read_to_string(&path).with_context(|| format!("Cannot read {}", path.display()))?;
+            fs::read_to_string(&path)
+                .with_context(|| format!("Could not read {}.", path.display()))?;
 
         if let Some(updated) = remove_path_block(&contents, &path)? {
             changes.push((path, is_fish_file, updated));
@@ -174,10 +177,11 @@ pub fn remove_from_path(_bin_dir: &Path) -> Result<bool> {
 
     for (path, is_fish_file, updated) in changes {
         if is_fish_file && updated.trim().is_empty() {
-            fs::remove_file(&path).with_context(|| format!("Cannot remove {}", path.display()))?;
+            fs::remove_file(&path)
+                .with_context(|| format!("Could not remove {}.", path.display()))?;
         } else {
             fs::write(&path, updated)
-                .with_context(|| format!("Cannot update {}", path.display()))?;
+                .with_context(|| format!("Could not update {}.", path.display()))?;
         }
     }
 

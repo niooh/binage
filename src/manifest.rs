@@ -27,15 +27,16 @@ impl Manifest {
                 ..Default::default()
             });
         }
-        let bytes = fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+        let bytes = fs::read(path)
+            .with_context(|| format!("Could not read {}.", path.display()))?;
         let mut value: Self = serde_json::from_slice(&bytes)
-            .with_context(|| format!("invalid manifest: {}", path.display()))?;
+            .with_context(|| format!("The manifest at {} is invalid.", path.display()))?;
         if value.schema_version == 0 {
             value.schema_version = 1;
         }
         anyhow::ensure!(
             value.schema_version == 1,
-            "unsupported manifest schema {}",
+            "The manifest schema version {} is not supported.",
             value.schema_version
         );
         Ok(value)
@@ -45,7 +46,8 @@ impl Manifest {
         let bytes = serde_json::to_vec_pretty(self)?;
         let temp = path.with_extension("json.tmp");
         fs::write(&temp, bytes)?;
-        replace_file(&temp, path).with_context(|| format!("cannot replace {}", path.display()))?;
+        replace_file(&temp, path)
+            .with_context(|| format!("Could not replace {}.", path.display()))?;
         Ok(())
     }
 }

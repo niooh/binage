@@ -21,11 +21,11 @@ fn validate_target_path(path: &Path) -> io::Result<()> {
 
     match components.next() {
         Some(Component::Normal(first)) if first == OsStr::new("packages") => {}
-        _ => return Err(invalid_data("invalid shim target path")),
+        _ => return Err(invalid_data("The shim target path is invalid.")),
     }
 
     if components.any(|component| !matches!(component, Component::Normal(_))) {
-        return Err(invalid_data("shim target path contains invalid components"));
+        return Err(invalid_data("The shim target path contains invalid components."));
     }
 
     Ok(())
@@ -40,12 +40,12 @@ pub fn write_launcher(template: &[u8], output: &Path, target: &Path) -> io::Resu
     if wide.is_empty() || wide.contains(&0) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "invalid target path",
+            "The target path is invalid.",
         ));
     }
 
     let path_len = u32::try_from(wide.len())
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "target path is too long"))?;
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "The target path is too long."))?;
 
     let result = (|| -> io::Result<()> {
         let mut output_file = OpenOptions::new()
@@ -84,7 +84,7 @@ pub fn read_target(executable: &Path) -> io::Result<PathBuf> {
     let file_len = file.metadata()?.len();
 
     if file_len < FOOTER_SIZE {
-        return Err(invalid_data("file is too small to be a binage shim"));
+        return Err(invalid_data("The file is too small to be a binage shim."));
     }
 
     file.seek(SeekFrom::End(-(FOOTER_SIZE as i64)))?;
@@ -96,25 +96,25 @@ pub fn read_target(executable: &Path) -> io::Result<PathBuf> {
     let version = u32::from_le_bytes(footer[4..8].try_into().unwrap());
 
     if &footer[8..16] != MAGIC {
-        return Err(invalid_data("invalid binage shim magic"));
+        return Err(invalid_data("The binage shim magic value is invalid."));
     }
 
     if version != VERSION {
-        return Err(invalid_data("unsupported binage shim version"));
+        return Err(invalid_data("The binage shim version is not supported."));
     }
 
     if path_len == 0 {
-        return Err(invalid_data("empty shim target path"));
+        return Err(invalid_data("The shim target path is empty."));
     }
 
     let path_bytes = u64::from(path_len)
         .checked_mul(2)
-        .ok_or_else(|| invalid_data("invalid shim target length"))?;
+        .ok_or_else(|| invalid_data("The shim target length is invalid."))?;
 
     let footer_start = file_len - FOOTER_SIZE;
 
     if path_bytes > footer_start {
-        return Err(invalid_data("invalid shim target length"));
+        return Err(invalid_data("The shim target length is invalid."));
     }
 
     file.seek(SeekFrom::Start(footer_start - path_bytes))?;
@@ -128,7 +128,7 @@ pub fn read_target(executable: &Path) -> io::Result<PathBuf> {
         .collect();
 
     if wide.contains(&0) {
-        return Err(invalid_data("shim target contains a NUL character"));
+        return Err(invalid_data("The shim target contains a NUL character."));
     }
 
     let target = PathBuf::from(OsString::from_wide(&wide));

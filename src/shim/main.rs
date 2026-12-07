@@ -7,7 +7,16 @@ fn main() {
     match run() {
         Ok(code) => std::process::exit(code),
         Err(error) => {
-            eprintln!("binage shim: {error}");
+            let detail = error.to_string();
+            let punctuation = if detail.ends_with('.')
+                || detail.ends_with('!')
+                || detail.ends_with('?')
+            {
+                ""
+            } else {
+                "."
+            };
+            eprintln!("The binage shim failed: {detail}{punctuation}");
             std::process::exit(1);
         }
     }
@@ -26,14 +35,16 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
     let relative_target = format::read_target(&shim_path)?;
 
     // bin/<entry>.exe -> bin -> binage root.
-    let bin_dir = shim_path.parent().ok_or("shim has no parent directory")?;
+    let bin_dir = shim_path.parent().ok_or("The shim executable has no parent directory.")?;
 
-    let root = bin_dir.parent().ok_or("cannot determine binage root")?;
+    let root = bin_dir
+        .parent()
+        .ok_or("The binage installation root could not be determined.")?;
 
     let target = root.join(relative_target);
 
     if !target.is_file() {
-        return Err(format!("target executable does not exist: {}", target.display()).into());
+        return Err(format!("The target executable does not exist: {}.", target.display()).into());
     }
 
     // Forward arguments and inherit standard streams.
