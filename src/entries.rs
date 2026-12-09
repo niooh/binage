@@ -1,4 +1,5 @@
 use crate::manifest::Manifest;
+use std::io::IsTerminal;
 
 pub struct Entry {
     pub name: String,
@@ -30,6 +31,12 @@ pub fn collect(manifest: &Manifest) -> Vec<Entry> {
 }
 
 pub fn print(entries: &[Entry], query: Option<&str>) {
+    if entries.is_empty() {
+        println!("No installed commands.");
+        return;
+    }
+
+    let use_color = std::io::stdout().is_terminal();
     let name_width = entries
         .iter()
         .map(|entry| entry.name.chars().count())
@@ -37,11 +44,15 @@ pub fn print(entries: &[Entry], query: Option<&str>) {
         .unwrap_or(4)
         .max(20);
 
-    println!("\x1b[34m{:<name_width$} LOCATION\x1b[0m", "NAME");
+    if use_color {
+        println!("\x1b[34m{:<name_width$} LOCATION\x1b[0m", "NAME");
+    } else {
+        println!("{:<name_width$} LOCATION", "NAME");
+    }
 
     for entry in entries {
         let name = match query {
-            Some(query) => highlight_matches(&entry.name, query),
+            Some(query) => highlight_matches(&entry.name, query, use_color),
             None => entry.name.clone(),
         };
 
@@ -51,7 +62,7 @@ pub fn print(entries: &[Entry], query: Option<&str>) {
     }
 }
 
-fn highlight_matches(name: &str, query: &str) -> String {
+fn highlight_matches(name: &str, query: &str, use_color: bool) -> String {
     let lower_name = name.to_ascii_lowercase();
     let lower_query = query.to_ascii_lowercase();
 
@@ -67,9 +78,13 @@ fn highlight_matches(name: &str, query: &str) -> String {
         let end = start + lower_query.len();
 
         result.push_str(&name[remaining..start]);
-        result.push_str("\x1b[1m");
+        if use_color {
+            result.push_str("\x1b[1m");
+        }
         result.push_str(&name[start..end]);
-        result.push_str("\x1b[0m");
+        if use_color {
+            result.push_str("\x1b[0m");
+        }
 
         remaining = end;
     }

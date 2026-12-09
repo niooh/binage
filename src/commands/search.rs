@@ -19,7 +19,7 @@ pub fn run(query: &str) -> Result<()> {
         .collect();
 
     if matched.is_empty() {
-        println!("No installed commands matched '{query}'.");
+        println!("No installed commands matched `{query}`.");
         return Ok(());
     }
 

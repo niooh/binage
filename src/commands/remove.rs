@@ -1,12 +1,13 @@
 use anyhow::{bail, Context, Result};
-use std::{
-    fs,
-    path::{Component, Path, PathBuf},
-};
+use std::{fs, path::Path};
+
+#[cfg(unix)]
+use std::path::{Component, PathBuf};
 
 use crate::{
     config::{self, root_from_manifest},
     manifest::Manifest,
+    util,
 };
 
 /// Remove an installed command or package entry.
@@ -26,7 +27,7 @@ pub fn run(name: &str) -> Result<()> {
     let mut manifest = Manifest::load(&manifest_path)?;
 
     if let Some(file_name) = manifest.binaries.get(name) {
-        validate_single_component(file_name)?;
+        util::validate_single_component(file_name)?;
         let binary_path = bin_dir.join(file_name);
 
         #[cfg(unix)]
@@ -51,7 +52,7 @@ pub fn run(name: &str) -> Result<()> {
             })?;
         }
 
-        println!("Removed command '{name}'.");
+        println!("Removed command `{name}`.");
         return Ok(());
     }
 
@@ -66,7 +67,7 @@ pub fn run(name: &str) -> Result<()> {
         });
 
     let Some(package_name) = package_name else {
-        bail!("No installed command or package entry named '{name}' was found.");
+        bail!("No installed command or package entry named `{name}` was found.");
     };
 
     let package = manifest
@@ -74,12 +75,12 @@ pub fn run(name: &str) -> Result<()> {
         .get(&package_name)
         .context("The package record disappeared unexpectedly.")?;
 
-    let launcher_path = launcher_path(&bin_dir, name);
+    let launcher_path = util::launcher_path(&bin_dir, name);
 
     // Validate ownership before changing the manifest.
     let launcher_exists = validate_managed_launcher(&launcher_path, &bin_dir, &packages_dir)?;
 
-    validate_single_component(&package_name)?;
+    util::validate_single_component(&package_name)?;
     let package_directory = packages_dir.join(&package_name);
 
     let package_is_empty = package.entries.len() == 1;
@@ -95,44 +96,20 @@ pub fn run(name: &str) -> Result<()> {
     manifest.save(&manifest_path)?;
 
     if launcher_exists {
-        fs::remove_file(&launcher_path)
-            .with_context(|| {
-                format!(
-                    "Could not remove the launcher: {}.",
-                    launcher_path.display()
-                )
-            })?;
+        fs::remove_file(&launcher_path).with_context(|| {
+            format!(
+                "Could not remove the launcher: {}.",
+                launcher_path.display()
+            )
+        })?;
     }
 
     if package_is_empty {
         remove_package_directory_if_present(&package_directory)?;
     }
 
-    println!("Removed command '{name}' from package '{package_name}'.");
+    println!("Removed command `{name}` from package `{package_name}`.");
     Ok(())
-}
-
-fn validate_single_component(value: &str) -> Result<()> {
-    let path = Path::new(value);
-    if value.is_empty()
-        || path.components().count() != 1
-        || !matches!(path.components().next(), Some(Component::Normal(_)))
-    {
-        bail!("The managed path '{value}' is invalid.");
-    }
-    Ok(())
-}
-
-fn launcher_path(bin_dir: &Path, name: &str) -> PathBuf {
-    #[cfg(windows)]
-    {
-        bin_dir.join(format!("{name}.exe"))
-    }
-
-    #[cfg(not(windows))]
-    {
-        bin_dir.join(name)
-    }
 }
 
 /// Validate that an existing launcher belongs to binage.
@@ -145,13 +122,9 @@ fn validate_managed_launcher(launcher: &Path, bin_dir: &Path, packages_dir: &Pat
             return Ok(false);
         }
         Err(error) => {
-            return Err(error)
-                .with_context(|| {
-                    format!(
-                        "Could not inspect the launcher: {}.",
-                        launcher.display()
-                    )
-                });
+            return Err(error).with_context(|| {
+                format!("Could not inspect the launcher: {}.", launcher.display())
+            });
         }
     };
 
@@ -164,13 +137,12 @@ fn validate_managed_launcher(launcher: &Path, bin_dir: &Path, packages_dir: &Pat
             );
         }
 
-        let link_target = fs::read_link(launcher)
-            .with_context(|| {
-                format!(
-                    "Could not read the launcher symbolic link: {}.",
-                    launcher.display()
-                )
-            })?;
+        let link_target = fs::read_link(launcher).with_context(|| {
+            format!(
+                "Could not read the launcher symbolic link: {}.",
+                launcher.display()
+            )
+        })?;
 
         let resolved_target = if link_target.is_absolute() {
             lexical_normalize(&link_target)?
@@ -205,12 +177,16 @@ fn validate_managed_launcher(launcher: &Path, bin_dir: &Path, packages_dir: &Pat
         }
 
         // Read the embedded target path.
-        let relative_target = crate::shim::read_target(launcher)
-            .with_context(|| {
-                format!("Could not validate the binage shim: {}.", launcher.display())
-            })?;
+        let relative_target = crate::shim::read_target(launcher).with_context(|| {
+            format!(
+                "Could not validate the binage shim: {}.",
+                launcher.display()
+            )
+        })?;
 
-        let root = bin_dir.parent().context("The bin directory has no parent directory.")?;
+        let root = bin_dir
+            .parent()
+            .context("The bin directory has no parent directory.")?;
 
         let resolved_target = root.join(relative_target);
 
@@ -266,20 +242,14 @@ fn is_managed_binary_alias(alias: &Path, binary: &Path) -> Result<bool> {
     }
 
     let target = fs::read_link(alias)
-        .with_context(|| {
-            format!(
-                "Could not read the command alias: {}.",
-                alias.display()
-            )
-        })?;
+        .with_context(|| format!("Could not read the command alias: {}.", alias.display()))?;
 
-    let expected = fs::canonicalize(binary)
-        .with_context(|| {
-            format!(
-                "Could not resolve the installed binary: {}.",
-                binary.display()
-            )
-        })?;
+    let expected = fs::canonicalize(binary).with_context(|| {
+        format!(
+            "Could not resolve the installed binary: {}.",
+            binary.display()
+        )
+    })?;
 
     let actual = if target.is_absolute() {
         fs::canonicalize(&target)
@@ -325,9 +295,7 @@ fn remove_regular_file_if_present(path: &Path) -> Result<()> {
     }
 
     fs::remove_file(path)
-        .with_context(|| {
-            format!("Could not remove the installed binary: {}.", path.display())
-        })
+        .with_context(|| format!("Could not remove the installed binary: {}.", path.display()))
 }
 
 fn remove_package_directory_if_present(path: &Path) -> Result<()> {
@@ -340,13 +308,12 @@ fn remove_package_directory_if_present(path: &Path) -> Result<()> {
                 );
             }
 
-            fs::remove_dir_all(path)
-                .with_context(|| {
-                    format!(
-                        "Could not remove the package directory: {}.",
-                        path.display()
-                    )
-                })
+            fs::remove_dir_all(path).with_context(|| {
+                format!(
+                    "Could not remove the package directory: {}.",
+                    path.display()
+                )
+            })
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.into()),

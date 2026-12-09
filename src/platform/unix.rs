@@ -48,9 +48,7 @@ pub fn add_to_path(bin_dir: &Path) -> Result<bool> {
         Ok(contents) => contents,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => {
-            return Err(error).with_context(|| {
-                format!("Could not read {}.", config.display())
-            });
+            return Err(error).with_context(|| format!("Could not read {}.", config.display()));
         }
     };
 
@@ -83,12 +81,6 @@ pub fn add_to_path(bin_dir: &Path) -> Result<bool> {
 
     file.write_all(block.as_bytes())?;
 
-    println!(
-        "Added {} to PATH in {}.",
-        bin_dir.display(),
-        config.display()
-    );
-
     Ok(true)
 }
 
@@ -107,7 +99,10 @@ fn remove_path_block(contents: &str, path: &Path) -> Result<Option<String>> {
 
         if marker == BEGIN {
             if inside_block {
-                anyhow::bail!("A nested binage PATH block was found in {}.", path.display());
+                anyhow::bail!(
+                    "A nested binage PATH block was found in {}.",
+                    path.display()
+                );
             }
 
             inside_block = true;
@@ -133,7 +128,10 @@ fn remove_path_block(contents: &str, path: &Path) -> Result<Option<String>> {
     }
 
     if inside_block {
-        anyhow::bail!("An unterminated binage PATH block was found in {}.", path.display());
+        anyhow::bail!(
+            "An unterminated binage PATH block was found in {}.",
+            path.display()
+        );
     }
 
     if removed {
@@ -164,9 +162,8 @@ pub fn remove_from_path(_bin_dir: &Path) -> Result<bool> {
             continue;
         }
 
-        let contents =
-            fs::read_to_string(&path)
-                .with_context(|| format!("Could not read {}.", path.display()))?;
+        let contents = fs::read_to_string(&path)
+            .with_context(|| format!("Could not read {}.", path.display()))?;
 
         if let Some(updated) = remove_path_block(&contents, &path)? {
             changes.push((path, is_fish_file, updated));

@@ -1,5 +1,45 @@
 use anyhow::{bail, Context, Result};
-use std::{fs, io, path::Path};
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Component, Path, PathBuf},
+};
+
+/// Describe an I/O error without exposing platform-specific system text.
+pub fn describe_io_error(error: &io::Error) -> &'static str {
+    match error.kind() {
+        io::ErrorKind::NotFound => "The requested file or directory could not be found.",
+        io::ErrorKind::PermissionDenied => "Permission was denied.",
+        io::ErrorKind::AlreadyExists => "A file or directory already exists.",
+        io::ErrorKind::InvalidInput => "The operation received invalid input.",
+        io::ErrorKind::InvalidData => "The file contains invalid data.",
+        io::ErrorKind::UnexpectedEof => "The file ended unexpectedly.",
+        io::ErrorKind::WriteZero => "The operation could not write all required data.",
+        _ => "An I/O operation failed.",
+    }
+}
+
+/// Return the outermost context or a readable description for a bare I/O error.
+pub fn describe_error(error: &anyhow::Error) -> String {
+    if error.chain().count() == 1 {
+        if let Some(io_error) = error.downcast_ref::<io::Error>() {
+            return describe_io_error(io_error).to_owned();
+        }
+    }
+
+    error.to_string()
+}
+
+/// Ask whether an existing installation should be overwritten.
+pub fn confirm_overwrite() -> Result<bool> {
+    print!("Overwrite existing installation? [y/N] ");
+    io::stdout().flush()?;
+
+    let mut input = String::new();
+    io::stdin().read_line(&mut input)?;
+
+    Ok(matches!(input.trim(), "y" | "Y"))
+}
 
 /// Return the command name for an executable entry.
 ///
@@ -40,16 +80,12 @@ pub fn ensure_executable(path: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
 
     let metadata = fs::metadata(path)
-        .with_context(|| {
-            format!("Could not inspect the executable: {}.", path.display())
-        })?;
+        .with_context(|| format!("Could not inspect the executable: {}.", path.display()))?;
     let mut permissions = metadata.permissions();
     permissions.set_mode(permissions.mode() | 0o100);
 
     fs::set_permissions(path, permissions)
-        .with_context(|| {
-            format!("Could not set executable permissions: {}.", path.display())
-        })?;
+        .with_context(|| format!("Could not set executable permissions: {}.", path.display()))?;
 
     Ok(())
 }
@@ -153,7 +189,10 @@ pub fn check_entry_available(bin_dir: &Path, name: &str) -> Result<()> {
         let candidate = bin_dir.join(format!("{name}{extension}"));
 
         if path_occupied(&candidate) {
-            bail!("The entry name is already occupied at {}.", candidate.display());
+            bail!(
+                "The entry name is already occupied at {}.",
+                candidate.display()
+            );
         }
     }
 
@@ -165,8 +204,38 @@ pub fn check_entry_available(bin_dir: &Path, name: &str) -> Result<()> {
     let candidate = bin_dir.join(name);
 
     if path_occupied(&candidate) {
-        bail!("The entry name is already occupied at {}.", candidate.display());
+        bail!(
+            "The entry name is already occupied at {}.",
+            candidate.display()
+        );
     }
 
     Ok(())
+}
+
+/// Validate that `value` is a single normal path component.
+pub fn validate_single_component(value: &str) -> Result<()> {
+    let path = Path::new(value);
+
+    if value.is_empty()
+        || path.components().count() != 1
+        || !matches!(path.components().next(), Some(Component::Normal(_)))
+    {
+        bail!("The managed path `{value}` is invalid.");
+    }
+
+    Ok(())
+}
+
+/// Compute the on-disk launcher path for a command name.
+pub fn launcher_path(bin_dir: &Path, name: &str) -> PathBuf {
+    #[cfg(windows)]
+    {
+        bin_dir.join(format!("{name}.exe"))
+    }
+
+    #[cfg(not(windows))]
+    {
+        bin_dir.join(name)
+    }
 }

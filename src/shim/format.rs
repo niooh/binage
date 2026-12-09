@@ -25,7 +25,9 @@ fn validate_target_path(path: &Path) -> io::Result<()> {
     }
 
     if components.any(|component| !matches!(component, Component::Normal(_))) {
-        return Err(invalid_data("The shim target path contains invalid components."));
+        return Err(invalid_data(
+            "The shim target path contains invalid components.",
+        ));
     }
 
     Ok(())

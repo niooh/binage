@@ -54,7 +54,9 @@ fn main() {
         command.arg("-C").arg("opt-level=0");
     }
 
-    let status = command.status().expect("Executing rustc for the shim failed.");
+    let status = command
+        .status()
+        .expect("Executing rustc for the shim failed.");
 
     if !status.success() {
         panic!("The binage shim failed to compile.");

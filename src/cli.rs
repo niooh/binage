@@ -2,7 +2,12 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "binage", version, about = "A tiny portable-binary manager")]
+#[command(
+    name = "binage",
+    version,
+    about = "A tiny portable-binary manager",
+    arg_required_else_help = true
+)]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,

@@ -27,8 +27,8 @@ impl Manifest {
                 ..Default::default()
             });
         }
-        let bytes = fs::read(path)
-            .with_context(|| format!("Could not read {}.", path.display()))?;
+        let bytes =
+            fs::read(path).with_context(|| format!("Could not read {}.", path.display()))?;
         let mut value: Self = serde_json::from_slice(&bytes)
             .with_context(|| format!("The manifest at {} is invalid.", path.display()))?;
         if value.schema_version == 0 {

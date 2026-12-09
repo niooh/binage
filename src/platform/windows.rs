@@ -104,9 +104,7 @@ unsafe fn read_path_value(key: HKEY) -> Result<Option<(u32, String)>> {
     }
 
     if status != ERROR_SUCCESS {
-        bail!(
-            "The PATH query failed (error code: {status})."
-        );
+        bail!("The PATH query failed (error code: {status}).");
     }
 
     if value_type != REG_SZ && value_type != REG_EXPAND_SZ {
@@ -133,9 +131,7 @@ unsafe fn read_path_value(key: HKEY) -> Result<Option<(u32, String)>> {
     };
 
     if status != ERROR_SUCCESS {
-        bail!(
-            "Reading PATH failed (error code: {status})."
-        );
+        bail!("Reading PATH failed (error code: {status}).");
     }
 
     if actual_type != value_type {
@@ -187,9 +183,7 @@ fn write_path_value(key: HKEY, value_type: u32, value: &str) -> Result<()> {
     };
 
     if status != ERROR_SUCCESS {
-        bail!(
-            "Updating PATH failed (error code: {status})."
-        );
+        bail!("Updating PATH failed (error code: {status}).");
     }
 
     // The registry update succeeded. Notify applications about the change.
@@ -214,9 +208,7 @@ fn open_environment_key() -> Result<HKEY> {
     };
 
     if status != ERROR_SUCCESS {
-        bail!(
-            "Opening the user environment registry key failed (error code: {status})."
-        );
+        bail!("Opening the user environment registry key failed (error code: {status}).");
     }
 
     Ok(key)
@@ -273,9 +265,7 @@ pub fn add_to_path(bin_dir: &Path) -> Result<bool> {
         let current = unsafe { read_path_value(key)? };
 
         if !path_unchanged(&original, &current) {
-            bail!(
-                "The PATH variable changed during the operation, so no update was performed."
-            );
+            bail!("The PATH variable changed during the operation, so no update was performed.");
         }
 
         write_path_value(key, value_type, &updated)?;
@@ -325,9 +315,7 @@ pub fn remove_from_path(bin_dir: &Path) -> Result<bool> {
         let current = unsafe { read_path_value(key)? };
 
         if !path_unchanged(&original, &current) {
-            bail!(
-                "The PATH variable changed during the operation, so no update was performed."
-            );
+            bail!("The PATH variable changed during the operation, so no update was performed.");
         }
 
         write_path_value(key, value_type, &updated)?;

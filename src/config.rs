@@ -17,8 +17,7 @@ pub fn default_root() -> Result<PathBuf> {
 
     #[cfg(not(windows))]
     {
-        let home = env::var_os("HOME")
-            .context("The HOME environment variable is not set.")?;
+        let home = env::var_os("HOME").context("The HOME environment variable is not set.")?;
 
         return Ok(PathBuf::from(home).join(".local").join("binage"));
     }
@@ -37,8 +36,7 @@ pub fn root_pointer_path() -> Result<PathBuf> {
 
     #[cfg(not(windows))]
     {
-        let home = env::var_os("HOME")
-            .context("The HOME environment variable is not set.")?;
+        let home = env::var_os("HOME").context("The HOME environment variable is not set.")?;
 
         return Ok(PathBuf::from(home)
             .join(".config")
@@ -111,9 +109,8 @@ pub fn prepare_root(path: Option<PathBuf>) -> Result<PathBuf> {
 
     fs::create_dir_all(root.join("packages"))?;
 
-    let canonical =
-        fs::canonicalize(&root)
-            .with_context(|| format!("Could not resolve {}.", root.display()))?;
+    let canonical = fs::canonicalize(&root)
+        .with_context(|| format!("Could not resolve {}.", root.display()))?;
 
     #[cfg(windows)]
     let root = {

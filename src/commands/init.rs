@@ -1,7 +1,6 @@
 use anyhow::{bail, Context, Result};
 use std::{
-    fs,
-    io::{self, Write},
+    fs, io,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -28,16 +27,18 @@ pub fn run(path: Option<PathBuf>) -> Result<()> {
     }
 
     config::save_root_pointer(&root)?;
-    platform::add_to_path(&bin_dir)?;
+    if platform::add_to_path(&bin_dir)? {
+        println!("Added {} to PATH.", bin_dir.display());
+    }
 
     Ok(())
 }
 
 fn install_self(bin_dir: &Path, manifest_path: &Path, manifest: &mut Manifest) -> Result<bool> {
-    let source = std::env::current_exe()
-        .context("The current executable path could not be determined.")?;
-    let source = fs::canonicalize(&source)
-        .context("The current executable path could not be resolved.")?;
+    let source =
+        std::env::current_exe().context("The current executable path could not be determined.")?;
+    let source =
+        fs::canonicalize(&source).context("The current executable path could not be resolved.")?;
 
     let file_name = source
         .file_name()
@@ -83,7 +84,7 @@ fn install_self(bin_dir: &Path, manifest_path: &Path, manifest: &mut Manifest) -
     if destination_exists && !already_installed {
         println!("An executable already exists at {}.", destination.display());
 
-        if !confirm_overwrite("Overwrite it?")? {
+        if !util::confirm_overwrite()? {
             println!("Cancelled.");
             return Ok(false);
         }
@@ -130,7 +131,9 @@ fn install_self(bin_dir: &Path, manifest_path: &Path, manifest: &mut Manifest) -
             if let Some(backup_path) = &backup {
                 if let Err(restore_error) = fs::rename(backup_path, &destination) {
                     bail!(
-                        "The installation failed: {error}. The previous executable could not be restored: {restore_error}."
+                        "The installation failed: {}. The previous executable could not be restored: {}.",
+                        util::describe_io_error(&error),
+                        util::describe_io_error(&restore_error)
                     );
                 }
             }
@@ -154,7 +157,9 @@ fn install_self(bin_dir: &Path, manifest_path: &Path, manifest: &mut Manifest) -
         if let Some(backup_path) = &backup {
             if let Err(restore_error) = fs::rename(backup_path, &destination) {
                 bail!(
-                    "The manifest update failed: {error}. The previous executable could not be restored: {restore_error}."
+                    "The manifest update failed: {}. The previous executable could not be restored: {}.",
+                    util::describe_error(&error),
+                    util::describe_io_error(&restore_error)
                 );
             }
         }
@@ -169,23 +174,10 @@ fn install_self(bin_dir: &Path, manifest_path: &Path, manifest: &mut Manifest) -
     Ok(true)
 }
 
-fn confirm_overwrite(message: &str) -> Result<bool> {
-    print!("{message} [y/N] ");
-    io::stdout().flush()?;
-
-    let mut input = String::new();
-    io::stdin().read_line(&mut input)?;
-
-    Ok(matches!(input.trim(), "y" | "Y"))
-}
-
 fn unique_path(dir: &Path, prefix: &str, suffix: &str) -> Result<PathBuf> {
     loop {
         let id = FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = dir.join(format!(
-            "{prefix}{}{suffix}",
-            format!("{}-{id}", std::process::id())
-        ));
+        let path = dir.join(format!("{prefix}{}-{id}{suffix}", std::process::id()));
 
         match fs::symlink_metadata(&path) {
             Ok(_) => continue,

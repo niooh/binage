@@ -1,9 +1,8 @@
 use anyhow::{bail, Context, Result};
 use std::{
     collections::BTreeMap,
-    fs,
-    io::{self, Write},
-    path::{Component, Path, PathBuf},
+    fs, io,
+    path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -33,13 +32,15 @@ pub fn run(source: PathBuf, entries: Vec<PathBuf>, force: bool) -> Result<()> {
 
     let mut manifest = Manifest::load(&manifest_path)?;
 
-    let source_meta = fs::symlink_metadata(&source)?;
+    let source_meta = fs::symlink_metadata(&source)
+        .with_context(|| format!("Could not access the source path: {}.", source.display()))?;
 
     if source_meta.file_type().is_symlink() {
         bail!("The source itself must not be a symbolic link.");
     }
 
-    let source = fs::canonicalize(&source)?;
+    let source = fs::canonicalize(&source)
+        .with_context(|| format!("Could not resolve the source path: {}.", source.display()))?;
 
     if source.is_file() {
         return add_binary(
@@ -66,36 +67,12 @@ pub fn run(source: PathBuf, entries: Vec<PathBuf>, force: bool) -> Result<()> {
     bail!("The source must be a regular file or directory.");
 }
 
-/// Only an explicit y/Y confirms overwriting.
-fn confirm_overwrite(message: &str) -> Result<bool> {
-    print!("{message} [y/N] ");
-    io::stdout().flush()?;
-
-    let mut input = String::new();
-    io::stdin().read_line(&mut input)?;
-
-    Ok(matches!(input.trim(), "y" | "Y"))
-}
-
 fn authorize_overwrite(policy: OverwritePolicy, required: bool) -> Result<bool> {
     if !required || matches!(policy, OverwritePolicy::Force) {
         return Ok(true);
     }
 
-    confirm_overwrite("Overwrite existing installation?")
-}
-
-fn validate_single_component(value: &str) -> Result<()> {
-    let path = Path::new(value);
-
-    if value.is_empty()
-        || path.components().count() != 1
-        || !matches!(path.components().next(), Some(Component::Normal(_)))
-    {
-        bail!("The managed path '{value}' is invalid.");
-    }
-
-    Ok(())
+    util::confirm_overwrite()
 }
 
 /// Create a temporary backup directory under the installation root.
@@ -128,13 +105,12 @@ fn move_to_backup(
     }
 
     let backup = backup_dir.join(index.to_string());
-    fs::rename(path, &backup)
-        .with_context(|| {
-            format!(
-                "Could not move {} into the temporary backup.",
-                path.display()
-            )
-        })?;
+    fs::rename(path, &backup).with_context(|| {
+        format!(
+            "Could not move {} into the temporary backup.",
+            path.display()
+        )
+    })?;
 
     backups.push((path.to_path_buf(), backup));
     Ok(())
@@ -146,7 +122,11 @@ fn restore_backups(backups: &[(PathBuf, PathBuf)]) -> Result<()> {
 
     for (original, backup) in backups.iter().rev() {
         if let Err(error) = fs::rename(backup, original) {
-            errors.push(format!("{}: {}", original.display(), error));
+            errors.push(format!(
+                "{}: {}",
+                original.display(),
+                util::describe_io_error(&error)
+            ));
         }
     }
 
@@ -188,24 +168,19 @@ fn finish_transaction<T>(
                     finish_backup(backup_dir);
                     Err(error)
                 }
-                Err(restore_error) => Err(restore_error.context(format!(
-                    "{failure_context}: {error:#}. The backup files remain at {}.",
-                    backup_dir.display()
-                ))),
+                Err(restore_error) => {
+                    let error_desc = util::describe_error(&error);
+                    let restore_desc = util::describe_error(&restore_error);
+                    let msg = format!(
+        "{failure_context}: {}. Restoring the previous files also failed: {}. The backup files remain at {}.",
+        error_desc,
+        restore_desc,
+        backup_dir.display()
+    );
+                    Err(restore_error.context(msg))
+                }
             }
         }
-    }
-}
-
-fn launcher_path(bin_dir: &Path, name: &str) -> PathBuf {
-    #[cfg(windows)]
-    {
-        bin_dir.join(format!("{name}.exe"))
-    }
-
-    #[cfg(not(windows))]
-    {
-        bin_dir.join(name)
     }
 }
 
@@ -238,14 +213,14 @@ fn validate_managed_binary_alias(alias: &Path, binary: &Path) -> Result<()> {
     }
 
     let actual = fs::canonicalize(alias)
-        .with_context(|| {
-            format!("Could not resolve the command alias: {}.", alias.display())
-        })?;
+        .with_context(|| format!("Could not resolve the command alias: {}.", alias.display()))?;
 
-    let expected = fs::canonicalize(binary)
-        .with_context(|| {
-            format!("Could not resolve the installed binary: {}.", binary.display())
-        })?;
+    let expected = fs::canonicalize(binary).with_context(|| {
+        format!(
+            "Could not resolve the installed binary: {}.",
+            binary.display()
+        )
+    })?;
 
     if actual != expected {
         bail!(
@@ -298,11 +273,13 @@ fn add_binary(
 
     let old_record = manifest.binaries.get(&name);
     let has_old_record = old_record.is_some();
-    let file_name = source.file_name().context("The source file has no filename.")?;
+    let file_name = source
+        .file_name()
+        .context("The source file has no filename.")?;
     let destination = bin_dir.join(file_name);
 
     let old_binary = if let Some(file_name) = old_record {
-        validate_single_component(file_name)?;
+        util::validate_single_component(file_name)?;
 
         let old_path = bin_dir.join(file_name);
         if util::path_occupied(&old_path) {
@@ -328,9 +305,9 @@ fn add_binary(
             .get(package_name)
             .context("The package record disappeared unexpectedly.")?;
 
-        validate_single_component(package_name)?;
+        util::validate_single_component(package_name)?;
 
-        let launcher = launcher_path(&bin_dir, &name);
+        let launcher = util::launcher_path(&bin_dir, &name);
         if util::path_occupied(&launcher) {
             validate_managed_launcher(&launcher, &bin_dir, &root.join("packages"))?;
         }
@@ -348,7 +325,7 @@ fn add_binary(
         let is_old_binary = old_binary.as_deref() == Some(destination.as_path());
         let is_package_launcher = package_launcher
             .as_ref()
-            .map_or(false, |(launcher, _, _)| launcher == &destination);
+            .is_some_and(|(launcher, _, _)| launcher == &destination);
 
         if !is_old_binary && !is_package_launcher {
             bail!(
@@ -395,7 +372,10 @@ fn add_binary(
         util::check_entry_available(&bin_dir, &name)?;
 
         if util::path_occupied(&destination) {
-            bail!("The destination already exists at {}.", destination.display());
+            bail!(
+                "The destination already exists at {}.",
+                destination.display()
+            );
         }
 
         util::copy_file(source, &destination)?;
@@ -448,7 +428,7 @@ fn add_binary(
         },
     )?;
 
-    println!("Installed binary '{name}'.");
+    println!("Installed binary `{name}`.");
 
     Ok(())
 }
@@ -475,7 +455,7 @@ fn add_package(
     let bin_dir = root.join("bin");
 
     let old_package = manifest.packages.get(&package_name);
-    validate_single_component(&package_name)?;
+    util::validate_single_component(&package_name)?;
     let destination = packages_dir.join(&package_name);
 
     if old_package.is_none() && util::path_occupied(&destination) {
@@ -508,7 +488,10 @@ fn add_package(
             .with_context(|| format!("The entry does not exist: {}.", entry.display()))?;
 
         if !candidate.starts_with(source) {
-            bail!("The entry path escapes the package directory: {}.", entry.display());
+            bail!(
+                "The entry path escapes the package directory: {}.",
+                entry.display()
+            );
         }
 
         if !fs::symlink_metadata(&candidate)?.file_type().is_file() {
@@ -542,7 +525,7 @@ fn add_package(
 
     for (name, _) in &names {
         if let Some(file_name) = manifest.binaries.get(name) {
-            validate_single_component(file_name)?;
+            util::validate_single_component(file_name)?;
 
             let binary_path = bin_dir.join(file_name);
             if util::path_occupied(&binary_path) {
@@ -573,7 +556,7 @@ fn add_package(
 
     if let Some(package) = old_package {
         for name in package.entries.keys() {
-            let launcher = launcher_path(&bin_dir, name);
+            let launcher = util::launcher_path(&bin_dir, name);
 
             if util::path_occupied(&launcher) {
                 validate_managed_launcher(&launcher, &bin_dir, &packages_dir)?;
@@ -699,23 +682,23 @@ fn create_launcher(bin_dir: &Path, name: &str, target: &Path) -> Result<()> {
         bail!("The launcher already exists at {}.", launcher.display());
     }
 
-    let root = bin_dir.parent().context("The bin directory has no parent directory.")?;
+    let root = bin_dir
+        .parent()
+        .context("The bin directory has no parent directory.")?;
 
     let relative_target = target
         .strip_prefix(root)
         .context("The launcher target is outside the binage installation directory.")?;
 
     crate::shim::write_launcher(crate::SHIM_TEMPLATE, &launcher, relative_target)
-        .with_context(|| {
-            format!("Could not create the launcher: {}.", launcher.display())
-        })?;
+        .with_context(|| format!("Could not create the launcher: {}.", launcher.display()))?;
 
     Ok(())
 }
 
 fn rollback_launchers(bin_dir: &Path, names: &[String]) {
     for name in names {
-        let path = launcher_path(bin_dir, name);
+        let path = util::launcher_path(bin_dir, name);
         let _ = fs::remove_file(path);
     }
 }
@@ -733,13 +716,12 @@ fn validate_managed_launcher(launcher: &Path, bin_dir: &Path, packages_dir: &Pat
             );
         }
 
-        let target = fs::canonicalize(launcher)
-            .with_context(|| {
-                format!(
-                    "Could not resolve the launcher target: {}.",
-                    launcher.display()
-                )
-            })?;
+        let target = fs::canonicalize(launcher).with_context(|| {
+            format!(
+                "Could not resolve the launcher target: {}.",
+                launcher.display()
+            )
+        })?;
 
         let packages_root = fs::canonicalize(packages_dir).with_context(|| {
             format!(
@@ -767,22 +749,22 @@ fn validate_managed_launcher(launcher: &Path, bin_dir: &Path, packages_dir: &Pat
             );
         }
 
-        let relative_target = crate::shim::read_target(launcher)
-            .with_context(|| {
-                format!(
-                    "Could not validate the binage launcher: {}.",
-                    launcher.display()
-                )
-            })?;
+        let relative_target = crate::shim::read_target(launcher).with_context(|| {
+            format!(
+                "Could not validate the binage launcher: {}.",
+                launcher.display()
+            )
+        })?;
 
-        let root = bin_dir.parent().context("The bin directory has no parent directory.")?;
-        let resolved_target = fs::canonicalize(root.join(relative_target))
-            .with_context(|| {
-                format!(
-                    "Could not resolve the launcher target: {}.",
-                    launcher.display()
-                )
-            })?;
+        let root = bin_dir
+            .parent()
+            .context("The bin directory has no parent directory.")?;
+        let resolved_target = fs::canonicalize(root.join(relative_target)).with_context(|| {
+            format!(
+                "Could not resolve the launcher target: {}.",
+                launcher.display()
+            )
+        })?;
         let packages_root = fs::canonicalize(packages_dir).with_context(|| {
             format!(
                 "Could not resolve the package directory: {}.",
