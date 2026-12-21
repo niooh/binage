@@ -1,6 +1,7 @@
-# binage
-
-binage = **bin**ary ma**nager**
+<p align="center">
+  <img src="docs/figures/logo.svg" alt="binage logo" width="160px"/>
+  <br>binage = <strong>bin</strong>ary ma<strong>nager</strong>
+</p>
 
 A tiny cross-platform manager for portable binaries, enabling convenient management of standalone executables and self-contained application folders through intuitive commands.
 
