@@ -15,6 +15,10 @@ A tiny cross-platform manager for portable binaries, enabling convenient managem
 
 ## Install
 
+You can directly download pre-built versions from the [Releases Page](https://github.com/niooh/binage/releases/) to try out the tool.
+
+We also recommend building from source for the best compatibility:
+
 ```sh
 cargo build --release
 # Get `target/release/binage` (Windows: `binage.exe`).
