@@ -1,6 +1,6 @@
 [package]
 name = "binage"
-version = "0.1.0"
+version = "0.2.0"
 description = "A tiny cross-platform manager for portable binaries"
 license = "MIT"
 edition = "2021"
