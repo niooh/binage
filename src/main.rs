@@ -12,6 +12,9 @@ mod shim;
 #[cfg(windows)]
 static SHIM_TEMPLATE: &[u8] = include_bytes!(env!("BINAGE_SHIM_PATH"));
 
+#[cfg(windows)]
+static SHIM_GUI_TEMPLATE: &[u8] = include_bytes!(env!("BINAGE_GUI_SHIM_PATH"));
+
 use anyhow::Result;
 use clap::{error::ErrorKind, Parser};
 use std::io::{self, IsTerminal, Write};
@@ -122,8 +125,10 @@ fn run(cli: cli::Cli) -> Result<()> {
         cli::Command::Add {
             source,
             entries,
+            link,
+            rename,
             force,
-        } => commands::add::run(source, entries, force),
+        } => commands::add::run(source, entries, force, link, rename),
         cli::Command::Remove { entry } => commands::remove::run(&entry),
         cli::Command::Search { query } => commands::search::run(&query),
         cli::Command::Ls => commands::ls::run(),

@@ -20,7 +20,22 @@ enum OverwritePolicy {
     Force,
 }
 
-pub fn run(source: PathBuf, entries: Vec<PathBuf>, force: bool) -> Result<()> {
+pub fn run(
+    source: PathBuf,
+    entries: Vec<PathBuf>,
+    force: bool,
+    link: bool,
+    rename: Option<String>,
+) -> Result<()> {
+    if link && !entries.is_empty() {
+        bail!("The `-l` option cannot be used with `-e`.");
+    }
+
+    let rename = match rename {
+        Some(value) => Some(util::command_name(Path::new(&value))?),
+        None => None,
+    };
+
     let policy = if force {
         OverwritePolicy::Force
     } else {
@@ -43,17 +58,49 @@ pub fn run(source: PathBuf, entries: Vec<PathBuf>, force: bool) -> Result<()> {
         .with_context(|| format!("Could not resolve the source path: {}.", source.display()))?;
 
     if source.is_file() {
+        if link {
+            #[cfg(windows)]
+            if crate::shim::is_gui_executable(&source) {
+                let default_name = util::command_name(&source)?;
+                match &rename {
+                    None => bail!("The `-l` option requires `-r <NAME>` for GUI executables."),
+                    Some(name) if name.to_lowercase() == default_name.to_lowercase() => {
+                        bail!("The `-r` name must differ from the target name for GUI executables.");
+                    }
+                    _ => {}
+                }
+            }
+
+            return add_linked_binary(
+                &root,
+                &manifest_path,
+                &mut manifest,
+                &source,
+                rename,
+                policy,
+            );
+        }
+
         return add_binary(
             &root,
             &manifest_path,
             &mut manifest,
             &source,
             entries,
+            rename,
             policy,
         );
     }
 
     if source.is_dir() {
+        if link {
+            bail!("The `-l` option can only be used with a single file.");
+        }
+
+        if rename.is_some() {
+            bail!("The `-r` option can only be used with a single file.");
+        }
+
         return add_package(
             &root,
             &manifest_path,
@@ -238,13 +285,18 @@ fn add_binary(
     manifest: &mut Manifest,
     source: &Path,
     entries: Vec<PathBuf>,
+    rename: Option<String>,
     policy: OverwritePolicy,
 ) -> Result<()> {
     if !entries.is_empty() {
         bail!("The `-e` option can only be used with a directory.");
     }
 
-    let name = util::command_name(source)?;
+    let renamed = rename.is_some();
+    let name = match rename {
+        Some(name) => name,
+        None => util::command_name(source)?,
+    };
     let bin_dir = root.join("bin");
 
     let package_owner = manifest
@@ -273,30 +325,49 @@ fn add_binary(
 
     let old_record = manifest.binaries.get(&name);
     let has_old_record = old_record.is_some();
-    let file_name = source
+    let original_name = source
         .file_name()
-        .context("The source file has no filename.")?;
-    let destination = bin_dir.join(file_name);
-
-    let old_binary = if let Some(file_name) = old_record {
-        util::validate_single_component(file_name)?;
-
-        let old_path = bin_dir.join(file_name);
-        if util::path_occupied(&old_path) {
-            validate_managed_binary(&old_path)?;
+        .context("The source file has no filename.")?
+        .to_string_lossy();
+    let file_name = if renamed {
+        if original_name.to_ascii_lowercase().ends_with(".exe") {
+            format!("{name}.exe")
+        } else {
+            name.clone()
         }
+    } else {
+        original_name.into_owned()
+    };
+    let destination = bin_dir.join(&file_name);
 
-        #[cfg(unix)]
-        {
-            let alias = bin_dir.join(&name);
-            if alias != old_path && util::path_occupied(&alias) {
-                validate_managed_binary_alias(&alias, &old_path)?;
+    let (old_binary, old_external_launcher) = if let Some(value) = old_record {
+        match util::binary_target(value)? {
+            util::BinaryTarget::Managed(file_name) => {
+                let old_path = bin_dir.join(file_name);
+                if util::path_occupied(&old_path) {
+                    validate_managed_binary(&old_path)?;
+                }
+
+                #[cfg(unix)]
+                {
+                    let alias = bin_dir.join(&name);
+                    if alias != old_path && util::path_occupied(&alias) {
+                        validate_managed_binary_alias(&alias, &old_path)?;
+                    }
+                }
+
+                (Some(old_path), None)
+            }
+            util::BinaryTarget::External(recorded) => {
+                let launcher = util::launcher_path(&bin_dir, &name);
+                if util::path_occupied(&launcher) {
+                    util::validate_external_launcher(&launcher, recorded, &bin_dir)?;
+                }
+                (None, Some(launcher))
             }
         }
-
-        Some(old_path)
     } else {
-        None
+        (None, None)
     };
 
     let package_launcher = if let Some(package_name) = &package_owner {
@@ -309,7 +380,7 @@ fn add_binary(
 
         let launcher = util::launcher_path(&bin_dir, &name);
         if util::path_occupied(&launcher) {
-            validate_managed_launcher(&launcher, &bin_dir, &root.join("packages"))?;
+            validate_package_launcher(&launcher, &bin_dir, &root.join("packages"))?;
         }
 
         Some((
@@ -322,7 +393,8 @@ fn add_binary(
     };
 
     if util::path_occupied(&destination) {
-        let is_old_binary = old_binary.as_deref() == Some(destination.as_path());
+        let is_old_binary = old_binary.as_deref() == Some(destination.as_path())
+            || old_external_launcher.as_deref() == Some(destination.as_path());
         let is_package_launcher = package_launcher
             .as_ref()
             .is_some_and(|(launcher, _, _)| launcher == &destination);
@@ -349,6 +421,10 @@ fn add_binary(
             move_to_backup(old_path, &backup_dir, backups.len(), &mut backups)?;
         }
 
+        if let Some(old_launcher) = &old_external_launcher {
+            move_to_backup(old_launcher, &backup_dir, backups.len(), &mut backups)?;
+        }
+
         // Stage the old package launcher and remove its package directory
         // only when this was the package's final command.
         if let Some((launcher, package_dir, is_last_entry)) = &package_launcher {
@@ -360,7 +436,7 @@ fn add_binary(
 
         // Stage the Unix extensionless .exe alias, if present.
         #[cfg(unix)]
-        if has_old_record {
+        if old_binary.is_some() {
             let alias = bin_dir.join(&name);
             if Some(alias.as_path()) != old_binary.as_deref() {
                 move_to_backup(&alias, &backup_dir, backups.len(), &mut backups)?;
@@ -383,7 +459,7 @@ fn add_binary(
 
         // Unix needs an extensionless alias for .exe files.
         #[cfg(unix)]
-        if name != file_name.to_string_lossy() {
+        if name != file_name {
             use std::os::unix::fs::symlink;
 
             let alias = bin_dir.join(&name);
@@ -406,9 +482,7 @@ fn add_binary(
             }
         }
 
-        manifest
-            .binaries
-            .insert(name.clone(), file_name.to_string_lossy().into_owned());
+        manifest.binaries.insert(name.clone(), file_name);
 
         manifest.save(manifest_path)?;
 
@@ -425,6 +499,175 @@ fn add_binary(
 
             #[cfg(unix)]
             let _ = fs::remove_file(bin_dir.join(&name));
+        },
+    )?;
+
+    println!("Installed binary `{name}`.");
+
+    Ok(())
+}
+
+fn add_linked_binary(
+    root: &Path,
+    manifest_path: &Path,
+    manifest: &mut Manifest,
+    source: &Path,
+    rename: Option<String>,
+    policy: OverwritePolicy,
+) -> Result<()> {
+    let name = match rename {
+        Some(name) => name,
+        None => util::command_name(source)?,
+    };
+    let bin_dir = root.join("bin");
+    let launcher = util::launcher_path(&bin_dir, &name);
+    let target = util::normalize_canonical_path(source);
+
+    if target.starts_with(&bin_dir) {
+        bail!("The external target must be outside the installation bin directory.");
+    }
+
+    let package_owner_count = manifest
+        .packages
+        .values()
+        .filter(|package| package.entries.contains_key(&name))
+        .count();
+
+    if package_owner_count > 1 {
+        bail!("The command `{name}` is registered by multiple packages.");
+    }
+
+    let package_owner = manifest
+        .packages
+        .iter()
+        .find_map(|(package_name, package)| {
+            package
+                .entries
+                .contains_key(&name)
+                .then(|| package_name.clone())
+        });
+
+    if package_owner.is_some() && manifest.binaries.contains_key(&name) {
+        bail!("The command `{name}` has conflicting binary and package records.");
+    }
+
+    let old_target = manifest.binaries.get(&name).map(String::as_str);
+    let has_old_record = old_target.is_some();
+    let (old_binary, old_external_launcher) = match old_target {
+        Some(value) => match util::binary_target(value)? {
+            util::BinaryTarget::Managed(file_name) => {
+                let old_path = bin_dir.join(file_name);
+                if util::path_occupied(&old_path) {
+                    validate_managed_binary(&old_path)?;
+                }
+
+                #[cfg(unix)]
+                if launcher != old_path && util::path_occupied(&launcher) {
+                    validate_managed_binary_alias(&launcher, &old_path)?;
+                }
+
+                (Some(old_path), None)
+            }
+            util::BinaryTarget::External(recorded) => {
+                if util::path_occupied(&launcher) {
+                    util::validate_external_launcher(&launcher, recorded, &bin_dir)?;
+                }
+                (None, Some(launcher.clone()))
+            }
+        },
+        None => (None, None),
+    };
+
+    let package_launcher = if let Some(package_name) = &package_owner {
+        let package = manifest
+            .packages
+            .get(package_name)
+            .context("The package record disappeared unexpectedly.")?;
+
+        util::validate_single_component(package_name)?;
+
+        let old_launcher = util::launcher_path(&bin_dir, &name);
+        if util::path_occupied(&old_launcher) {
+            validate_package_launcher(&old_launcher, &bin_dir, &root.join("packages"))?;
+        }
+
+        Some((
+            old_launcher,
+            root.join("packages").join(package_name),
+            package.entries.len() == 1,
+        ))
+    } else {
+        None
+    };
+
+    if !authorize_overwrite(policy, has_old_record || package_launcher.is_some())? {
+        println!("Cancelled.");
+        return Ok(());
+    }
+
+    let backup_dir = create_backup_dir(root)?;
+    let mut backups = Vec::new();
+
+    let result = (|| -> Result<()> {
+        if let Some(old_path) = &old_binary {
+            move_to_backup(old_path, &backup_dir, backups.len(), &mut backups)?;
+        }
+
+        if let Some(old_launcher) = &old_external_launcher {
+            move_to_backup(old_launcher, &backup_dir, backups.len(), &mut backups)?;
+        }
+
+        #[cfg(unix)]
+        if old_binary.is_some() {
+            let alias = bin_dir.join(&name);
+            if Some(alias.as_path()) != old_binary.as_deref() {
+                move_to_backup(&alias, &backup_dir, backups.len(), &mut backups)?;
+            }
+        }
+
+        if let Some((old_launcher, package_dir, is_last_entry)) = &package_launcher {
+            move_to_backup(old_launcher, &backup_dir, backups.len(), &mut backups)?;
+            if *is_last_entry {
+                move_to_backup(package_dir, &backup_dir, backups.len(), &mut backups)?;
+            }
+        }
+
+        util::check_entry_available(&bin_dir, &name)?;
+
+        create_launcher(&bin_dir, &name, &target)?;
+
+        if let Some(package_name) = &package_owner {
+            let package_is_empty = {
+                let package = manifest
+                    .packages
+                    .get_mut(package_name)
+                    .context("The package record disappeared unexpectedly.")?;
+
+                package.entries.remove(&name);
+                package.entries.is_empty()
+            };
+
+            if package_is_empty {
+                manifest.packages.remove(package_name);
+            }
+        }
+
+        manifest
+            .binaries
+            .insert(name.clone(), target.to_string_lossy().into_owned());
+
+        manifest.save(manifest_path)?;
+
+        Ok(())
+    })();
+
+    finish_transaction(
+        &backup_dir,
+        &backups,
+        result,
+        "The binary installation failed",
+        || {
+            let _ = fs::remove_file(&launcher);
         },
     )?;
 
@@ -524,27 +767,39 @@ fn add_package(
     let mut binary_replacements = Vec::new();
 
     for (name, _) in &names {
-        if let Some(file_name) = manifest.binaries.get(name) {
-            util::validate_single_component(file_name)?;
+        if let Some(value) = manifest.binaries.get(name) {
+            let (binary_path, binary_alias) = match util::binary_target(value)? {
+                util::BinaryTarget::Managed(file_name) => {
+                    let binary_path = bin_dir.join(file_name);
+                    if util::path_occupied(&binary_path) {
+                        validate_managed_binary(&binary_path)?;
+                    }
 
-            let binary_path = bin_dir.join(file_name);
-            if util::path_occupied(&binary_path) {
-                validate_managed_binary(&binary_path)?;
-            }
+                    #[cfg(unix)]
+                    let binary_alias = {
+                        let alias = bin_dir.join(name);
+                        if alias != binary_path && util::path_occupied(&alias) {
+                            validate_managed_binary_alias(&alias, &binary_path)?;
+                            Some(alias)
+                        } else {
+                            None
+                        }
+                    };
 
-            #[cfg(unix)]
-            let binary_alias = {
-                let alias = bin_dir.join(name);
-                if alias != binary_path && util::path_occupied(&alias) {
-                    validate_managed_binary_alias(&alias, &binary_path)?;
-                    Some(alias)
-                } else {
-                    None
+                    #[cfg(not(unix))]
+                    let binary_alias: Option<PathBuf> = None;
+
+                    (binary_path, binary_alias)
+                }
+                util::BinaryTarget::External(recorded) => {
+                    let launcher = util::launcher_path(&bin_dir, name);
+                    if util::path_occupied(&launcher) {
+                        util::validate_external_launcher(&launcher, recorded, &bin_dir)?;
+                    }
+
+                    (launcher, None)
                 }
             };
-
-            #[cfg(not(unix))]
-            let binary_alias: Option<PathBuf> = None;
 
             binary_replacements.push((name.clone(), binary_path, binary_alias));
         }
@@ -559,7 +814,7 @@ fn add_package(
             let launcher = util::launcher_path(&bin_dir, name);
 
             if util::path_occupied(&launcher) {
-                validate_managed_launcher(&launcher, &bin_dir, &packages_dir)?;
+                validate_package_launcher(&launcher, &bin_dir, &packages_dir)?;
 
                 old_launchers.push(launcher);
             }
@@ -686,11 +941,22 @@ fn create_launcher(bin_dir: &Path, name: &str, target: &Path) -> Result<()> {
         .parent()
         .context("The bin directory has no parent directory.")?;
 
-    let relative_target = target
-        .strip_prefix(root)
-        .context("The launcher target is outside the binage installation directory.")?;
+    let embedded_target = if target.is_absolute() {
+        target.to_path_buf()
+    } else {
+        target
+            .strip_prefix(root)
+            .context("The launcher target is outside the binage installation directory.")?
+            .to_path_buf()
+    };
 
-    crate::shim::write_launcher(crate::SHIM_TEMPLATE, &launcher, relative_target)
+    let template = if crate::shim::is_gui_executable(target) {
+        crate::SHIM_GUI_TEMPLATE
+    } else {
+        crate::SHIM_TEMPLATE
+    };
+
+    crate::shim::write_launcher(template, &launcher, &embedded_target)
         .with_context(|| format!("Could not create the launcher: {}.", launcher.display()))?;
 
     Ok(())
@@ -703,8 +969,8 @@ fn rollback_launchers(bin_dir: &Path, names: &[String]) {
     }
 }
 
-/// Verify that an existing launcher belongs to binage.
-fn validate_managed_launcher(launcher: &Path, bin_dir: &Path, packages_dir: &Path) -> Result<()> {
+/// Verify that an existing package launcher belongs to binage.
+fn validate_package_launcher(launcher: &Path, bin_dir: &Path, packages_dir: &Path) -> Result<()> {
     let metadata = fs::symlink_metadata(launcher)?;
 
     #[cfg(unix)]

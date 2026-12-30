@@ -239,3 +239,126 @@ pub fn launcher_path(bin_dir: &Path, name: &str) -> PathBuf {
         bin_dir.join(name)
     }
 }
+
+#[derive(Debug, Clone, Copy)]
+pub enum BinaryTarget<'a> {
+    Managed(&'a str),
+    External(&'a Path),
+}
+
+/// Classify a manifest binary value.
+pub fn binary_target(value: &str) -> Result<BinaryTarget<'_>> {
+    if is_external_binary(value) {
+        return Ok(BinaryTarget::External(Path::new(value)));
+    }
+
+    validate_single_component(value)?;
+    Ok(BinaryTarget::Managed(value))
+}
+
+/// Return whether a manifest binary value is an external absolute path.
+pub fn is_external_binary(value: &str) -> bool {
+    Path::new(value).is_absolute()
+}
+
+/// Strip the Windows verbatim prefix from a canonical path.
+pub fn normalize_canonical_path(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let value = path.to_string_lossy();
+
+        if let Some(rest) = value.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        } else if let Some(rest) = value.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest);
+        }
+    }
+
+    path.to_path_buf()
+}
+
+/// Verify that an external launcher points to the recorded target.
+pub fn validate_external_launcher(launcher: &Path, recorded: &Path, bin_dir: &Path) -> Result<()> {
+    let metadata = fs::symlink_metadata(launcher)?;
+
+    #[cfg(unix)]
+    {
+        if !metadata.file_type().is_symlink() {
+            bail!(
+                "Cannot manage a launcher that is not a symbolic link: {}.",
+                launcher.display()
+            );
+        }
+
+        let link_target = fs::read_link(launcher).with_context(|| {
+            format!(
+                "Could not read the launcher symbolic link: {}.",
+                launcher.display()
+            )
+        })?;
+
+        let resolved = if link_target.is_absolute() {
+            lexical_normalize(&link_target)?
+        } else {
+            lexical_normalize(&bin_dir.join(link_target))?
+        };
+
+        if resolved != recorded {
+            bail!(
+                "The launcher points to a different file: {}.",
+                launcher.display()
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    {
+        if !metadata.file_type().is_file() {
+            bail!(
+                "Cannot manage a launcher that is not a regular file: {}.",
+                launcher.display()
+            );
+        }
+
+        let target = crate::shim::read_target(launcher).with_context(|| {
+            format!(
+                "Could not validate the binage launcher: {}.",
+                launcher.display()
+            )
+        })?;
+
+        if target != recorded {
+            bail!(
+                "The launcher points to a different file: {}.",
+                launcher.display()
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    let _ = bin_dir;
+
+    Ok(())
+}
+
+/// Normalize a path lexically without requiring the final target to exist.
+#[cfg(unix)]
+pub fn lexical_normalize(path: &Path) -> Result<PathBuf> {
+    let mut result = PathBuf::new();
+
+    for component in path.components() {
+        match component {
+            Component::Prefix(prefix) => result.push(prefix.as_os_str()),
+            Component::RootDir => result.push(component.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !result.pop() {
+                    bail!("Cannot normalize a path that escapes its root.");
+                }
+            }
+            Component::Normal(part) => result.push(part),
+        }
+    }
+
+    Ok(result)
+}

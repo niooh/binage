@@ -15,7 +15,7 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Initialize binage and add its bin directory to PATH once.
+    /// Initialize binage and add its bin directory to PATH.
     Init {
         /// Installation root (defaults to the platform-specific user directory).
         #[arg(long)]
@@ -23,7 +23,7 @@ pub enum Command {
     },
     /// Remove binage-managed files and configuration.
     Destruct,
-    /// Install a single binary, or a directory with entry files.
+    /// Install a binary, or a directory with entry files.
     Add {
         /// Source file or directory.
         source: PathBuf,
@@ -32,7 +32,15 @@ pub enum Command {
         #[arg(short = 'e', long = "entry", num_args = 1.., value_name = "FILE")]
         entries: Vec<PathBuf>,
 
-        /// Overwrite existing binage-managed installations without prompting.
+        /// Link to a source file instead of copying it.
+        #[arg(short = 'l', long = "link", conflicts_with = "entries")]
+        link: bool,
+
+        /// Install an executable and rename it to <NAME>.
+        #[arg(short = 'r', long = "rename", value_name = "NAME", conflicts_with = "entries")]
+        rename: Option<String>,
+
+        /// Skip all prompts, including the confirmation to overwrite an existing binage-managed installation.
         #[arg(short = 'f', long = "force")]
         force: bool,
     },

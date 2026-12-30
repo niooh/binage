@@ -1,4 +1,4 @@
-use crate::manifest::Manifest;
+use crate::{manifest::Manifest, util};
 use std::io::IsTerminal;
 
 pub struct Entry {
@@ -9,10 +9,16 @@ pub struct Entry {
 pub fn collect(manifest: &Manifest) -> Vec<Entry> {
     let mut entries = Vec::new();
 
-    for (name, file_name) in &manifest.binaries {
+    for (name, value) in &manifest.binaries {
+        let location = if util::is_external_binary(value) {
+            value.clone()
+        } else {
+            format!("bin/{value}")
+        };
+
         entries.push(Entry {
             name: name.clone(),
-            location: format!("bin/{file_name}"),
+            location,
         });
     }
 

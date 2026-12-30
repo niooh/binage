@@ -15,8 +15,23 @@ fn invalid_data(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
-/// The embedded target must be a relative path inside packages/.
+/// The embedded target must be an absolute path or relative to packages/.
 fn validate_target_path(path: &Path) -> io::Result<()> {
+    if path.is_absolute() {
+        if path.components().any(|component| {
+            !matches!(
+                component,
+                Component::Prefix(_) | Component::RootDir | Component::Normal(_)
+            )
+        }) {
+            return Err(invalid_data(
+                "The shim target path contains invalid components.",
+            ));
+        }
+
+        return Ok(());
+    }
+
     let mut components = path.components();
 
     match components.next() {
@@ -31,6 +46,47 @@ fn validate_target_path(path: &Path) -> io::Result<()> {
     }
 
     Ok(())
+}
+
+/// Detect the Windows GUI subsystem of a PE executable.
+pub fn is_gui_executable(path: &Path) -> bool {
+    let Ok(mut file) = File::open(path) else {
+        return false;
+    };
+
+    let Ok(pe_offset) = (|| -> io::Result<u32> {
+        file.seek(SeekFrom::Start(0x3C))?;
+        let mut buf = [0u8; 4];
+        file.read_exact(&mut buf)?;
+        Ok(u32::from_le_bytes(buf))
+    })() else {
+        return false;
+    };
+
+    let Ok(subsystem) = (|| -> io::Result<u16> {
+        file.seek(SeekFrom::Start(u64::from(pe_offset)))?;
+        let mut buf = [0u8; 94];
+        file.read_exact(&mut buf)?;
+
+        if &buf[0..4] != b"PE\0\0" {
+            return Err(invalid_data("Missing PE signature."));
+        }
+
+        let offset = match u16::from_le_bytes([buf[24], buf[25]]) {
+            0x10B => 64,
+            0x20B => 68,
+            _ => return Err(invalid_data("Unsupported PE format.")),
+        };
+
+        Ok(u16::from_le_bytes([
+            buf[24 + offset],
+            buf[24 + offset + 1],
+        ]))
+    })() else {
+        return false;
+    };
+
+    subsystem == 2
 }
 
 /// Copy the shim template and append the target path metadata.

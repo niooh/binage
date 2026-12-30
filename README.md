@@ -24,7 +24,7 @@ cargo build --release
 # Get `target/release/binage` (Windows: `binage.exe`).
 ```
 
-or use a PowerShell script in Windows:
+or use a PowerShell script on Windows:
 
 ```powershell
 ./scripts/install.ps1
@@ -33,23 +33,22 @@ or use a PowerShell script in Windows:
 ## Quick start
 
 ```sh
-binage init
+binage init  # initialize
+
 binage add ./portable-tool
 binage ls
-# All commands are easy to understand for users of Git, npm, and Scoop ...
+# All commands are easy to understand for users of Git, npm, Scoop ...
 ```
-
-`init` creates the install root and adds its `bin/` directory to your PATH once.
-Open a new terminal afterwards. The root defaults to `~/.local/binage`
-(`%LOCALAPPDATA%\binage` on Windows) and is fixed by the first `init`.
 
 ## Commands
 
 | Command | Description |
 | --- | --- |
-| `init [--path DIR]` | Create the install root and configure PATH. `--path` applies to the first init only. |
-| `add <FILE>` | Copy a single executable into `bin/`. |
-| `add <DIR> -e <FILES>` | Copy a directory into `packages/` and register one command per entry. |
+| `init [--path DIR]` | Create the install root (defaults to `~/.local/binage` on Unix or `%LOCALAPPDATA%\binage` on Windows) and add it to PATH. `--path` is only honored on the initial run. |
+| `add <FILE>` | Copy an executable into `binage/bin/`. |
+| `add <FILE> -l` | **L**ink to the original file instead of copying it. |
+| `add <FILE> [-l] -r <NAME>` | Install an executable and **r**ename it to <NAME>. |
+| `add <DIR> -e <FILES>` | Copy a directory into `binage/packages/` and register one command per **e**ntry. |
 | `ls / list` | List installed commands. |
 | `remove <NAME>` | Remove a command by name. |
 | `search <NAME>` | Search installed commands by partial name. |

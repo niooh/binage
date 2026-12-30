@@ -1,8 +1,5 @@
 use anyhow::{bail, Context, Result};
-use std::{fs, path::Path};
-
-#[cfg(unix)]
-use std::path::{Component, PathBuf};
+use std::{fs, io, path::Path};
 
 use crate::{
     config::{self, root_from_manifest},
@@ -26,33 +23,63 @@ pub fn run(name: &str) -> Result<()> {
 
     let mut manifest = Manifest::load(&manifest_path)?;
 
-    if let Some(file_name) = manifest.binaries.get(name) {
-        util::validate_single_component(file_name)?;
-        let binary_path = bin_dir.join(file_name);
+    if let Some(value) = manifest.binaries.get(name) {
+        match util::binary_target(value)? {
+            util::BinaryTarget::Managed(file_name) => {
+                let binary_path = bin_dir.join(file_name);
 
-        #[cfg(unix)]
-        let alias_path = bin_dir.join(name);
+                #[cfg(unix)]
+                let alias_path = bin_dir.join(name);
 
-        #[cfg(unix)]
-        let remove_alias =
-            alias_path != binary_path && is_managed_binary_alias(&alias_path, &binary_path)?;
+                #[cfg(unix)]
+                let remove_alias =
+                    alias_path != binary_path && is_managed_binary_alias(&alias_path, &binary_path)?;
 
-        manifest.binaries.remove(name);
-        manifest.save(&manifest_path)?;
+                manifest.binaries.remove(name);
+                manifest.save(&manifest_path)?;
 
-        remove_regular_file_if_present(&binary_path)?;
+                remove_regular_file_if_present(&binary_path)?;
 
-        #[cfg(unix)]
-        if remove_alias {
-            fs::remove_file(&alias_path).with_context(|| {
-                format!(
-                    "Could not remove the command alias: {}.",
-                    alias_path.display()
-                )
-            })?;
+                #[cfg(unix)]
+                if remove_alias {
+                    fs::remove_file(&alias_path).with_context(|| {
+                        format!(
+                            "Could not remove the command alias: {}.",
+                            alias_path.display()
+                        )
+                    })?;
+                }
+
+                println!("Removed command `{name}`.");
+            }
+            util::BinaryTarget::External(recorded) => {
+                let launcher = util::launcher_path(&bin_dir, name);
+                let launcher_exists = match fs::symlink_metadata(&launcher) {
+                    Ok(_) => {
+                        util::validate_external_launcher(&launcher, recorded, &bin_dir)?;
+                        true
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+                    Err(error) => {
+                        return Err(error).with_context(|| {
+                            format!("Could not inspect the launcher: {}.", launcher.display())
+                        });
+                    }
+                };
+
+                manifest.binaries.remove(name);
+                manifest.save(&manifest_path)?;
+
+                if launcher_exists {
+                    fs::remove_file(&launcher).with_context(|| {
+                        format!("Could not remove the launcher: {}.", launcher.display())
+                    })?;
+                }
+
+                println!("Removed command `{name}`.");
+            }
         }
 
-        println!("Removed command `{name}`.");
         return Ok(());
     }
 
@@ -145,9 +172,9 @@ fn validate_managed_launcher(launcher: &Path, bin_dir: &Path, packages_dir: &Pat
         })?;
 
         let resolved_target = if link_target.is_absolute() {
-            lexical_normalize(&link_target)?
+            util::lexical_normalize(&link_target)?
         } else {
-            lexical_normalize(&bin_dir.join(link_target))?
+            util::lexical_normalize(&bin_dir.join(link_target))?
         };
 
         let packages_root = fs::canonicalize(packages_dir).with_context(|| {
@@ -199,28 +226,6 @@ fn validate_managed_launcher(launcher: &Path, bin_dir: &Path, packages_dir: &Pat
 
         Ok(true)
     }
-}
-
-/// Normalize a path lexically without requiring the final target to exist.
-#[cfg(unix)]
-fn lexical_normalize(path: &Path) -> Result<PathBuf> {
-    let mut result = PathBuf::new();
-
-    for component in path.components() {
-        match component {
-            Component::Prefix(prefix) => result.push(prefix.as_os_str()),
-            Component::RootDir => result.push(component.as_os_str()),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !result.pop() {
-                    bail!("Cannot normalize a path that escapes its root.");
-                }
-            }
-            Component::Normal(part) => result.push(part),
-        }
-    }
-
-    Ok(result)
 }
 
 /// Check whether the Unix extensionless alias points to the installed binary.

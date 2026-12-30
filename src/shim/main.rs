@@ -1,3 +1,5 @@
+#![cfg_attr(binage_gui_shim, windows_subsystem = "windows")]
+
 #[cfg(windows)]
 #[path = "format.rs"]
 mod format;
@@ -7,6 +9,9 @@ fn main() {
     match run() {
         Ok(code) => std::process::exit(code),
         Err(error) => {
+            #[cfg(binage_gui_shim)]
+            ensure_error_console();
+
             use std::io::IsTerminal;
 
             let detail = error.to_string();
@@ -28,6 +33,22 @@ fn main() {
             }
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(all(windows, binage_gui_shim))]
+fn ensure_error_console() {
+    use std::ffi::c_void;
+
+    extern "system" {
+        fn GetStdHandle(handle: u32) -> *mut c_void;
+        fn AllocConsole() -> i32;
+    }
+
+    // Explorer-launched shims have no inherited standard handles.
+    let stderr = unsafe { GetStdHandle(0xFFFF_FFF4) };
+    if stderr.is_null() || stderr == (-1isize as *mut c_void) {
+        unsafe { AllocConsole(); }
     }
 }
 
@@ -58,7 +79,11 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         .parent()
         .ok_or("The binage installation root could not be determined.")?;
 
-    let target = root.join(relative_target);
+    let target = if relative_target.is_absolute() {
+        relative_target
+    } else {
+        root.join(relative_target)
+    };
 
     if !target.is_file() {
         return Err(
