@@ -1,0 +1,172 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            os: ubuntu-latest
+            rust_target: x86_64-unknown-linux-musl
+            archive: tar.gz
+          - target: linux-aarch64
+            os: ubuntu-24.04-arm
+            rust_target: aarch64-unknown-linux-musl
+            archive: tar.gz
+          - target: macos-arm64
+            os: macos-15
+            rust_target: aarch64-apple-darwin
+            archive: tar.gz
+          - target: macos-x86_64
+            os: macos-15-intel
+            rust_target: x86_64-apple-darwin
+            archive: tar.gz
+          - target: windows-x86_64
+            os: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+            archive: zip
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.rust_target }}
+
+      - name: Install musl tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools binutils file
+
+      - name: Verify tag matches crate version
+        if: matrix.target == 'linux-x86_64' && startsWith(github.ref, 'refs/tags/')
+        run: |
+          expected="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          if [ "${GITHUB_REF_NAME#v}" != "$expected" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match Cargo.toml version ${expected}"
+            exit 1
+          fi
+
+      - name: Check
+        run: cargo check --locked --target ${{ matrix.rust_target }}
+
+      - name: Build release
+        run: cargo build --release --locked --target ${{ matrix.rust_target }}
+
+      - name: Verify static binary (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          bin="target/${{ matrix.rust_target }}/release/binage"
+          file "$bin"
+          if readelf -lW "$bin" | grep "INTERP" >/dev/null; then
+            echo "::error::$bin is dynamically linked (PT_INTERP present)"
+            exit 1
+          fi
+          if ! file "$bin" | grep -E "statically linked|static-pie linked" >/dev/null; then
+            echo "::error::$bin is not reported as a static binary"
+            exit 1
+          fi
+
+      - name: Smoke test (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          bin="./target/${{ matrix.rust_target }}/release/binage"
+          "$bin" --version
+          "$bin" add --help
+
+      - name: Smoke test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bin = "./target/${{ matrix.rust_target }}/release/binage.exe"
+          & $bin --version
+          & $bin add --help
+
+      - name: Package (Unix)
+        if: matrix.archive == 'tar.gz'
+        run: |
+          bin="target/${{ matrix.rust_target }}/release/binage"
+          test -s "$bin"
+          name="binage-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          mkdir -p "$name"
+          cp "$bin" "$name/binage"
+          chmod +x "$name/binage"
+          tar -czf "$name.tar.gz" "$name"
+
+      - name: Package (Windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $bin = "target/${{ matrix.rust_target }}/release/binage.exe"
+          $name = "binage-${{ github.ref_name }}-${{ matrix.target }}"
+          New-Item -ItemType Directory -Force -Path $name | Out-Null
+          Copy-Item $bin "$name/binage.exe"
+          Compress-Archive -Path $name -DestinationPath "$name.zip"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: binage-${{ matrix.target }}
+          path: binage-${{ github.ref_name }}-${{ matrix.target }}.*
+          if-no-files-found: error
+
+  release:
+    name: Create GitHub Release
+    needs: [build]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v7
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh artifacts
+
+      - name: Publish GitHub Release (retry on transient errors)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          for attempt in 1 2 3 4 5; do
+            echo "Attempt ${attempt}: publishing release ${tag}"
+            if gh release create "$tag" artifacts/* \
+                 --repo "$GITHUB_REPOSITORY" \
+                 --title "$tag" \
+                 --generate-notes; then
+              echo "Release published."
+              exit 0
+            fi
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "Release already exists; uploading remaining assets..."
+              if gh release upload "$tag" artifacts/* --clobber --repo "$GITHUB_REPOSITORY"; then
+                exit 0
+              fi
+            fi
+            sleep $((attempt * 15))
+          done
+          echo "::error::failed to publish release after 5 attempts"
+          exit 1

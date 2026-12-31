@@ -4,7 +4,10 @@ use std::path::PathBuf;
 #[derive(Parser)]
 #[command(
     name = "binage",
-    version,
+    long_version = concat!(
+        env!("CARGO_PKG_VERSION"),
+        "\nCopyright (C) 2026 niooh <https://github.com/niooh/>"
+    ),
     about = "A tiny portable-binary manager",
     arg_required_else_help = true
 )]

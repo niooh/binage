@@ -85,8 +85,6 @@ pub fn add_to_path(bin_dir: &Path) -> Result<bool> {
 }
 
 /// Remove binage's managed block from file contents.
-///
-/// The original line endings and final-newline state are preserved.
 fn remove_path_block(contents: &str, path: &Path) -> Result<Option<String>> {
     let mut updated = String::with_capacity(contents.len());
     let mut inside_block = false;

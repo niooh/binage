@@ -20,8 +20,7 @@ fn wide_null(value: &str) -> Vec<u16> {
 
 /// Notify applications that the user's environment variables have changed.
 ///
-/// This is best-effort: a notification failure does not undo a successful
-/// registry update.
+/// a notification failure does not undo a successful registry update.
 fn broadcast_environment_change() {
     let environment = wide_null("Environment");
     let mut message_result = 0usize;
@@ -281,9 +280,6 @@ pub fn add_to_path(bin_dir: &Path) -> Result<bool> {
 }
 
 /// Remove binage's bin directory from the current user's PATH.
-///
-/// Only the exact ordinary path is removed.
-/// Other entries, including legacy verbatim paths, are left untouched.
 pub fn remove_from_path(bin_dir: &Path) -> Result<bool> {
     let target = path_for_path_variable(bin_dir)?;
     let target_normalized = normalize_path_entry(&target);

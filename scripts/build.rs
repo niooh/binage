@@ -1,4 +1,4 @@
-use std::{env, path::PathBuf, process::Command};
+use std::{env, path::{Path, PathBuf}, process::Command};
 
 fn main() {
     println!("cargo:rerun-if-changed=src/shim/main.rs");
@@ -20,7 +20,21 @@ fn main() {
 
     let source = manifest_dir.join("src/shim/main.rs");
     let output = out_dir.join("binage-shim.exe");
+    let gui_output = out_dir.join("binage-shim-gui.exe");
 
+    compile_shim(&rustc, &target, &source, &output, false);
+    compile_shim(&rustc, &target, &source, &gui_output, true);
+
+    println!("cargo:rerun-if-env-changed=RUSTC");
+    println!("cargo:rerun-if-env-changed=TARGET");
+    println!("cargo:rustc-env=BINAGE_SHIM_PATH={}", output.display());
+    println!(
+        "cargo:rustc-env=BINAGE_GUI_SHIM_PATH={}",
+        gui_output.display()
+    );
+}
+
+fn compile_shim(rustc: &str, target: &str, source: &Path, output: &Path, gui: bool) {
     let mut command = Command::new(rustc);
 
     command
@@ -29,8 +43,6 @@ fn main() {
         .arg("--crate-type")
         .arg("bin")
         .args([
-            "-C",
-            "opt-level=3",
             "-C",
             "panic=abort",
             "-C",
@@ -42,10 +54,13 @@ fn main() {
         ])
         .arg("--edition=2021")
         .arg("--target")
-        .arg(&target)
-        .arg(&source)
+        .arg(target)
         .arg("-o")
-        .arg(&output);
+        .arg(output);
+
+    if gui {
+        command.arg("--cfg").arg("binage_gui_shim");
+    }
 
     // Match the Cargo build profile.
     if env::var("PROFILE").as_deref() == Ok("release") {
@@ -54,6 +69,8 @@ fn main() {
         command.arg("-C").arg("opt-level=0");
     }
 
+    command.arg(source);
+
     let status = command
         .status()
         .expect("Executing rustc for the shim failed.");
@@ -61,8 +78,4 @@ fn main() {
     if !status.success() {
         panic!("The binage shim failed to compile.");
     }
-
-    println!("cargo:rerun-if-env-changed=RUSTC");
-    println!("cargo:rerun-if-env-changed=TARGET");
-    println!("cargo:rustc-env=BINAGE_SHIM_PATH={}", output.display());
 }
